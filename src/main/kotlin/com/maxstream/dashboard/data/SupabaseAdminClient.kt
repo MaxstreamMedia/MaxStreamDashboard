@@ -147,7 +147,16 @@ class SupabaseAdminClient {
             header(HttpHeaders.Authorization, "Bearer ${config.serviceRoleKey}")
             header("Prefer", "return=minimal")
             contentType(ContentType.Application.Json)
-            setBody(row)
+            setBody(
+                buildJsonObject {
+                    put("user_id", row.userId)
+                    put("profile_id", row.profileId)
+                    put("url", row.url)
+                    row.name?.let { put("name", it) }
+                    put("enabled", true)
+                    put("sort_order", row.sortOrder)
+                },
+            )
         }
         if (!resp.status.isSuccess()) error("HTTP ${resp.status.value}: ${resp.bodyAsText()}")
     }
@@ -182,7 +191,16 @@ class SupabaseAdminClient {
             header(HttpHeaders.Authorization, "Bearer ${config.serviceRoleKey}")
             header("Prefer", "return=minimal")
             contentType(ContentType.Application.Json)
-            setBody(row)
+            setBody(
+                buildJsonObject {
+                    put("user_id", row.userId)
+                    put("profile_id", row.profileId)
+                    put("url", row.url)
+                    row.name?.let { put("name", it) }
+                    put("enabled", row.enabled)
+                    put("sort_order", row.sortOrder)
+                },
+            )
         }
         if (!resp.status.isSuccess()) error("HTTP ${resp.status.value}: ${resp.bodyAsText()}")
     }
