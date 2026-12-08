@@ -110,7 +110,9 @@ class SupabaseAdminClient {
             header(HttpHeaders.Authorization, "Bearer ${config.serviceRoleKey}")
             header("Prefer", "resolution=merge-duplicates,return=minimal")
             contentType(ContentType.Application.Json)
-            setBody(row)
+            setBody(
+                row.copy(updatedAt = java.time.Instant.now().toString()),
+            )
         }
         if (!resp.status.isSuccess()) error("HTTP ${resp.status.value}: ${resp.bodyAsText()}")
     }
