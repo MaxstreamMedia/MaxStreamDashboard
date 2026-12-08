@@ -17,15 +17,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Group
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -46,7 +45,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -80,6 +78,7 @@ fun DashboardApp() {
     val scope = rememberCoroutineScope()
 
     var config by remember { mutableStateOf(DashboardConfigStore.load()) }
+    var activePalette by remember { mutableStateOf(MaxPalettes.White) }
     var activeSection by remember {
         mutableStateOf(
             if (config.serviceRoleKey.isBlank()) DashboardSection.SETTINGS else DashboardSection.OVERVIEW,
@@ -111,7 +110,7 @@ fun DashboardApp() {
             entResult.onSuccess { list -> entitlementsByUser = list.associateBy { it.userId } }
                 .onFailure { showStatus("Failed to load entitlements: ${it.message}", isError = true) }
             if (usersResult.isSuccess && entResult.isSuccess) {
-                showStatus("Synced ${users.size} users and ${entitlementsByUser.size} entitlements.")
+                showStatus("Synced ${users.size} accounts and ${entitlementsByUser.size} entitlements.")
             }
         }
     }
@@ -122,11 +121,12 @@ fun DashboardApp() {
         }
     }
 
-    MaxStreamTheme {
+    MaxStreamTheme(palette = activePalette) {
+        val palette = LocalMaxPalette.current
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaxStreamColors.Background),
+                .background(palette.background),
         ) {
             DashboardSidebar(
                 activeSection = activeSection,
@@ -136,36 +136,39 @@ fun DashboardApp() {
                 onRefresh = ::refreshAll,
             )
 
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(palette.outline),
+            )
+
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .padding(24.dp),
+                    .padding(horizontal = 28.dp, vertical = 24.dp),
             ) {
                 statusBanner?.let { msg ->
                     Surface(
                         modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
-                        color = if (isErrorBanner) MaxStreamColors.RedBg else MaxStreamColors.GreenBg,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(
-                            1.dp,
-                            if (isErrorBanner) MaxStreamColors.Red.copy(alpha = 0.5f) else MaxStreamColors.Green.copy(alpha = 0.5f),
-                        ),
+                        color = if (isErrorBanner) palette.redBg else palette.greenBg,
+                        shape = RoundedCornerShape(16.dp),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
                                 text = msg,
-                                color = if (isErrorBanner) MaxStreamColors.Red else MaxStreamColors.Green,
+                                color = if (isErrorBanner) palette.red else palette.green,
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.weight(1f),
                             )
                             Text(
                                 text = "Dismiss",
-                                color = MaxStreamColors.TextSecondary,
+                                color = palette.textMuted,
                                 style = MaterialTheme.typography.labelMedium,
                                 modifier = Modifier.clickable { statusBanner = null }.padding(start = 12.dp),
                             )
@@ -198,6 +201,8 @@ fun DashboardApp() {
                     DashboardSection.SETTINGS -> SettingsScreen(
                         config = config,
                         adminClient = adminClient,
+                        activePalette = activePalette,
+                        onSelectPalette = { activePalette = it },
                         onConfigSaved = { updated ->
                             config = updated
                             DashboardConfigStore.save(updated)
@@ -219,70 +224,56 @@ private fun DashboardSidebar(
     onSelectSection: (DashboardSection) -> Unit,
     onRefresh: () -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .width(248.dp)
-            .fillMaxHeight()
-            .background(MaxStreamColors.BackgroundElevated)
-            .padding(18.dp),
+    val palette = LocalMaxPalette.current
+    Surface(
+        modifier = Modifier.width(280.dp).fillMaxHeight(),
+        color = palette.surface,
     ) {
-        Text(
-            text = "MaxStream",
-            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-            color = MaxStreamColors.TextPrimary,
-        )
-        Text(
-            text = "Operations Dashboard",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaxStreamColors.TextSecondary,
-        )
-        Spacer(modifier = Modifier.height(14.dp))
-        MaxInfoBadge(
-            text = if (isConnected) "Connected to Supabase" else "Not Connected",
-            containerColor = if (isConnected) MaxStreamColors.GreenBg else MaxStreamColors.GoldBg,
-            contentColor = if (isConnected) MaxStreamColors.Green else MaxStreamColors.Gold,
-        )
-        Spacer(modifier = Modifier.height(22.dp))
-        HorizontalDivider(color = MaxStreamColors.Border)
-        Spacer(modifier = Modifier.height(14.dp))
+        Column(
+            modifier = Modifier.fillMaxSize().padding(top = 24.dp, bottom = 20.dp),
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 24.dp)) {
+                Text(
+                    text = "MaxStream",
+                    style = MaterialTheme.typography.displayLarge,
+                    color = palette.textPrimary,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Operations Console",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.textMuted,
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                MaxInfoBadge(
+                    text = if (isConnected) "Connected" else "Setup Required",
+                    containerColor = if (isConnected) palette.greenBg else palette.goldBg,
+                    contentColor = if (isConnected) palette.green else palette.gold,
+                )
+            }
+            Spacer(modifier = Modifier.height(20.dp))
+            HorizontalDivider(color = palette.outline)
+            Spacer(modifier = Modifier.height(12.dp))
 
-        DashboardSection.entries.forEach { section ->
-            val selected = section == activeSection
-            Surface(
-                onClick = { onSelectSection(section) },
-                modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
-                color = if (selected) MaxStreamColors.PrimaryContainer else Color.Transparent,
-                shape = RoundedCornerShape(12.dp),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = section.icon,
-                        contentDescription = section.label,
-                        tint = if (selected) MaxStreamColors.Primary else MaxStreamColors.TextSecondary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text(
-                        text = section.label,
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        ),
-                        color = if (selected) MaxStreamColors.TextPrimary else MaxStreamColors.TextSecondary,
-                    )
-                }
+            DashboardSection.entries.forEach { section ->
+                MaxSidebarItem(
+                    label = section.label,
+                    icon = section.icon,
+                    selected = section == activeSection,
+                    onClick = { onSelectSection(section) },
+                )
+            }
+
+            Spacer(modifier = Modifier.weight(1f))
+            Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+                MaxSecondaryButton(
+                    text = if (isLoading) "Syncing..." else "Sync Now",
+                    onClick = onRefresh,
+                    enabled = !isLoading,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
-
-        Spacer(modifier = Modifier.weight(1f))
-        MaxSecondaryButton(
-            text = if (isLoading) "Syncing..." else "Sync Now",
-            onClick = onRefresh,
-            enabled = !isLoading,
-            modifier = Modifier.fillMaxWidth(),
-        )
     }
 }
 
@@ -293,6 +284,7 @@ private fun OverviewScreen(
     onNavigate: (DashboardSection) -> Unit,
     onRefresh: () -> Unit,
 ) {
+    val palette = LocalMaxPalette.current
     val activeCount = entitlements.values.count { it.status == "active" }
     val customCount = entitlements.values.count { it.status == "active" && (it.allowCustomAddons || it.allowCustomPlugins) }
     val totalSlots = entitlements.values.filter { it.status == "active" }.sumOf { it.maxProfiles }
@@ -307,13 +299,14 @@ private fun OverviewScreen(
                 Column {
                     Text(
                         text = "Overview",
-                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaxStreamColors.TextPrimary,
+                        style = MaterialTheme.typography.displayLarge,
+                        color = palette.textPrimary,
                     )
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = "Manage MaxStream users, subscriptions, profiles, and managed addons.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaxStreamColors.TextSecondary,
+                        color = palette.textMuted,
                     )
                 }
                 MaxPrimaryButton(text = "Refresh", onClick = onRefresh)
@@ -328,36 +321,36 @@ private fun OverviewScreen(
                 MaxStatCard(
                     title = "Total Accounts",
                     value = users.size.toString(),
-                    subtitle = "Registered Supabase users",
-                    accent = MaxStreamColors.Primary,
+                    subtitle = "Registered users",
+                    accent = palette.accent,
                     modifier = Modifier.weight(1f),
                 )
                 MaxStatCard(
                     title = "Active Paid Plans",
                     value = activeCount.toString(),
-                    subtitle = "Active entitlements",
-                    accent = MaxStreamColors.Green,
+                    subtitle = "Active subscriptions",
+                    accent = palette.green,
                     modifier = Modifier.weight(1f),
                 )
                 MaxStatCard(
-                    title = "BYOC / Custom Allowed",
+                    title = "BYOC Enabled",
                     value = customCount.toString(),
-                    subtitle = "Custom addon/plugin enabled",
-                    accent = MaxStreamColors.Gold,
+                    subtitle = "Custom addon/plugin access",
+                    accent = palette.gold,
                     modifier = Modifier.weight(1f),
                 )
                 MaxStatCard(
                     title = "Allocated Profiles",
                     value = totalSlots.toString(),
                     subtitle = "Across active plans",
-                    accent = MaxStreamColors.Primary,
+                    accent = palette.accent,
                     modifier = Modifier.weight(1f),
                 )
             }
         }
 
         item {
-            MaxSectionLabel("Quick Actions")
+            MaxSectionLabel("QUICK ACTIONS")
             MaxSurfaceCard {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     MaxPrimaryButton(
@@ -369,7 +362,7 @@ private fun OverviewScreen(
                         onClick = { onNavigate(DashboardSection.PROFILES) },
                     )
                     MaxSecondaryButton(
-                        text = "Razorpay & Plan Tiers",
+                        text = "Plans & Razorpay",
                         onClick = { onNavigate(DashboardSection.BILLING) },
                     )
                 }
@@ -387,6 +380,7 @@ private fun UsersAndPlansScreen(
     onRefresh: () -> Unit,
     onStatus: (String, Boolean) -> Unit,
 ) {
+    val palette = LocalMaxPalette.current
     val scope = rememberCoroutineScope()
     var search by remember { mutableStateOf("") }
     var editingUser by remember { mutableStateOf<AdminAuthUser?>(null) }
@@ -408,20 +402,20 @@ private fun UsersAndPlansScreen(
         ) {
             Text(
                 text = "Users & Subscriptions",
-                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaxStreamColors.TextPrimary,
+                style = MaterialTheme.typography.displayLarge,
+                color = palette.textPrimary,
             )
             MaxPrimaryButton(text = "+ Create User", onClick = { showCreateDialog = true })
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(14.dp))
         MaxInputField(
             value = search,
             onValueChange = { search = it },
             label = "Search users",
             placeholder = "Filter by email or user UUID...",
         )
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(filteredUsers, key = { it.id }) { user ->
@@ -436,13 +430,14 @@ private fun UsersAndPlansScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = user.email ?: "(Anonymous / No Email)",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaxStreamColors.TextPrimary,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = palette.textPrimary,
                             )
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = user.id,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaxStreamColors.TextSecondary,
+                                color = palette.textMuted,
                             )
                         }
                         Row(
@@ -451,16 +446,14 @@ private fun UsersAndPlansScreen(
                         ) {
                             MaxInfoBadge(
                                 text = ent?.planCode ?: "free",
-                                containerColor = if (isActive) MaxStreamColors.PrimaryContainer else MaxStreamColors.BackgroundCard,
-                                contentColor = if (isActive) MaxStreamColors.Primary else MaxStreamColors.TextSecondary,
+                                containerColor = if (isActive) palette.focusBackground else palette.card,
+                                contentColor = if (isActive) palette.accent else palette.textMuted,
                             )
-                            MaxInfoBadge(
-                                text = "${ent?.maxProfiles ?: 1} profiles",
-                            )
+                            MaxInfoBadge(text = "${ent?.maxProfiles ?: 1} profiles")
                             MaxInfoBadge(
                                 text = if (ent?.allowCustomAddons == true) "BYOC ON" else "LOCKED",
-                                containerColor = if (ent?.allowCustomAddons == true) MaxStreamColors.GreenBg else MaxStreamColors.GoldBg,
-                                contentColor = if (ent?.allowCustomAddons == true) MaxStreamColors.Green else MaxStreamColors.Gold,
+                                containerColor = if (ent?.allowCustomAddons == true) palette.greenBg else palette.goldBg,
+                                contentColor = if (ent?.allowCustomAddons == true) palette.green else palette.gold,
                             )
                             MaxSecondaryButton(
                                 text = "Edit Plan",
@@ -480,7 +473,7 @@ private fun UsersAndPlansScreen(
                                     }
                                 },
                             ) {
-                                Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = MaxStreamColors.Red)
+                                Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = palette.red)
                             }
                         }
                     }
@@ -537,6 +530,7 @@ private fun EditEntitlementDialog(
     onDismiss: () -> Unit,
     onSave: (UserEntitlementRow) -> Unit,
 ) {
+    val palette = LocalMaxPalette.current
     var planCode by remember { mutableStateOf(current?.planCode ?: "base_29") }
     var status by remember { mutableStateOf(current?.status ?: "active") }
     var maxProfiles by remember { mutableStateOf(current?.maxProfiles ?: 1) }
@@ -550,13 +544,14 @@ private fun EditEntitlementDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaxStreamColors.BackgroundElevated,
+        containerColor = palette.surface,
+        shape = RoundedCornerShape(28.dp),
         title = {
-            Text("Edit Plan: ${user.email ?: user.id}", color = MaxStreamColors.TextPrimary)
+            Text("Edit Plan: ${user.email ?: user.id}", color = palette.textPrimary)
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Select Preset", style = MaterialTheme.typography.labelMedium, color = MaxStreamColors.TextSecondary)
+                Text("Select Preset", style = MaterialTheme.typography.labelMedium, color = palette.textMuted)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     PLAN_PRESETS.forEach { preset ->
                         val selected = preset.code == planCode
@@ -568,13 +563,13 @@ private fun EditEntitlementDialog(
                                 allowCustomAddons = preset.allowCustomAddons
                                 allowCustomPlugins = preset.allowCustomPlugins
                             },
-                            color = if (selected) MaxStreamColors.Primary else MaxStreamColors.BackgroundCard,
-                            shape = RoundedCornerShape(8.dp),
+                            color = if (selected) palette.accent else palette.card,
+                            shape = RoundedCornerShape(10.dp),
                         ) {
                             Text(
                                 text = preset.code,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                color = Color.White,
+                                color = if (selected) palette.onAccent else palette.textPrimary,
                                 style = MaterialTheme.typography.labelMedium,
                             )
                         }
@@ -586,7 +581,7 @@ private fun EditEntitlementDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Subscription Active", color = MaxStreamColors.TextPrimary)
+                    Text("Subscription Active", color = palette.textPrimary)
                     Switch(
                         checked = status == "active",
                         onCheckedChange = { status = if (it) "active" else "inactive" },
@@ -598,7 +593,7 @@ private fun EditEntitlementDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Max Profiles: $maxProfiles", color = MaxStreamColors.TextPrimary)
+                    Text("Max Profiles: $maxProfiles", color = palette.textPrimary)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         MaxSecondaryButton(text = "-", onClick = { if (maxProfiles > 1) maxProfiles-- })
                         MaxSecondaryButton(text = "+", onClick = { if (maxProfiles < 6) maxProfiles++ })
@@ -607,11 +602,11 @@ private fun EditEntitlementDialog(
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = allowCustomAddons, onCheckedChange = { allowCustomAddons = it })
-                    Text("Allow Custom Addons (BYOC)", color = MaxStreamColors.TextPrimary)
+                    Text("Allow Custom Addons (BYOC)", color = palette.textPrimary)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = allowCustomPlugins, onCheckedChange = { allowCustomPlugins = it })
-                    Text("Allow Custom Extensions (.cs3 / JS)", color = MaxStreamColors.TextPrimary)
+                    Text("Allow Custom Extensions (.cs3 / JS)", color = palette.textPrimary)
                 }
 
                 MaxInputField(
@@ -661,13 +656,15 @@ private fun CreateUserDialog(
     onDismiss: () -> Unit,
     onCreate: (String, String) -> Unit,
 ) {
+    val palette = LocalMaxPalette.current
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaxStreamColors.BackgroundElevated,
-        title = { Text("Create MaxStream Account", color = MaxStreamColors.TextPrimary) },
+        containerColor = palette.surface,
+        shape = RoundedCornerShape(28.dp),
+        title = { Text("Create MaxStream Account", color = palette.textPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 MaxInputField(value = email, onValueChange = { email = it }, label = "Email")
@@ -699,6 +696,7 @@ private fun ProfilesAndAddonsScreen(
     users: List<AdminAuthUser>,
     onStatus: (String, Boolean) -> Unit,
 ) {
+    val palette = LocalMaxPalette.current
     val scope = rememberCoroutineScope()
     var selectedUser by remember { mutableStateOf<AdminAuthUser?>(users.firstOrNull()) }
     var profiles by remember { mutableStateOf<List<ManagedProfileRow>>(emptyList()) }
@@ -729,26 +727,26 @@ private fun ProfilesAndAddonsScreen(
         loadUserDetails(selectedUser, selectedProfileIndex)
     }
 
-    Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        // Left: user list
+    Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
         Column(modifier = Modifier.width(280.dp).fillMaxHeight()) {
-            MaxSectionLabel("Select Account")
+            MaxSectionLabel("SELECT ACCOUNT")
+            Spacer(modifier = Modifier.height(6.dp))
             LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(users, key = { it.id }) { user ->
                     val selected = user.id == selectedUser?.id
                     Surface(
                         onClick = { selectedUser = user },
                         modifier = Modifier.fillMaxWidth(),
-                        color = if (selected) MaxStreamColors.PrimaryContainer else MaxStreamColors.BackgroundElevated,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, if (selected) MaxStreamColors.Primary else MaxStreamColors.Border),
+                        color = if (selected) palette.focusBackground else palette.surface,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, if (selected) palette.accent else palette.outline),
                     ) {
                         Text(
                             text = user.email ?: user.id,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(12.dp),
-                            color = MaxStreamColors.TextPrimary,
+                            modifier = Modifier.padding(14.dp),
+                            color = palette.textPrimary,
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
@@ -756,7 +754,6 @@ private fun ProfilesAndAddonsScreen(
             }
         }
 
-        // Right: profiles, addons, plugins
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxHeight(),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -769,8 +766,8 @@ private fun ProfilesAndAddonsScreen(
                 ) {
                     Text(
                         text = selectedUser?.email ?: "Select a user",
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        color = MaxStreamColors.TextPrimary,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = palette.textPrimary,
                     )
                     if (loadingDetails) {
                         CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -779,19 +776,20 @@ private fun ProfilesAndAddonsScreen(
             }
 
             item {
-                MaxSectionLabel("Profiles (${profiles.size})")
+                MaxSectionLabel("PROFILES (${profiles.size})")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     profiles.forEach { profile ->
                         val active = profile.profileIndex == selectedProfileIndex
                         Surface(
                             onClick = { selectedProfileIndex = profile.profileIndex },
-                            color = if (active) MaxStreamColors.Primary else MaxStreamColors.BackgroundCard,
-                            shape = RoundedCornerShape(10.dp),
+                            color = if (active) palette.accent else palette.card,
+                            shape = RoundedCornerShape(14.dp),
                         ) {
                             Text(
                                 text = "#${profile.profileIndex} ${profile.name}",
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                color = if (active) palette.onAccent else palette.textPrimary,
+                                style = MaterialTheme.typography.labelLarge,
                             )
                         }
                     }
@@ -799,7 +797,7 @@ private fun ProfilesAndAddonsScreen(
             }
 
             item {
-                MaxSectionLabel("Managed Addons (${addons.size})")
+                MaxSectionLabel("MANAGED ADDONS (${addons.size})")
                 MaxSurfaceCard {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -839,17 +837,21 @@ private fun ProfilesAndAddonsScreen(
                             },
                         )
                     }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    addons.forEach { addon ->
+                    if (addons.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        HorizontalDivider(color = palette.outline)
+                    }
+                    addons.forEachIndexed { idx, addon ->
+                        if (idx > 0) HorizontalDivider(color = palette.outline)
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
                                 text = addon.url,
-                                color = MaxStreamColors.TextPrimary,
-                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.textPrimary,
+                                style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.weight(1f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -864,7 +866,7 @@ private fun ProfilesAndAddonsScreen(
                                         }
                                     },
                                 ) {
-                                    Icon(Icons.Rounded.Delete, contentDescription = "Remove", tint = MaxStreamColors.Red)
+                                    Icon(Icons.Rounded.Delete, contentDescription = "Remove", tint = palette.red)
                                 }
                             }
                         }
@@ -873,7 +875,7 @@ private fun ProfilesAndAddonsScreen(
             }
 
             item {
-                MaxSectionLabel("Managed Extensions / Repos (${plugins.size})")
+                MaxSectionLabel("MANAGED EXTENSIONS / REPOS (${plugins.size})")
                 MaxSurfaceCard {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -914,17 +916,21 @@ private fun ProfilesAndAddonsScreen(
                             },
                         )
                     }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    plugins.forEach { plugin ->
+                    if (plugins.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        HorizontalDivider(color = palette.outline)
+                    }
+                    plugins.forEachIndexed { idx, plugin ->
+                        if (idx > 0) HorizontalDivider(color = palette.outline)
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
                                 text = plugin.url,
-                                color = MaxStreamColors.TextPrimary,
-                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.textPrimary,
+                                style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.weight(1f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -939,7 +945,7 @@ private fun ProfilesAndAddonsScreen(
                                         }
                                     },
                                 ) {
-                                    Icon(Icons.Rounded.Delete, contentDescription = "Remove", tint = MaxStreamColors.Red)
+                                    Icon(Icons.Rounded.Delete, contentDescription = "Remove", tint = palette.red)
                                 }
                             }
                         }
@@ -952,17 +958,19 @@ private fun ProfilesAndAddonsScreen(
 
 @Composable
 private fun BillingCatalogScreen(config: DashboardConfig) {
+    val palette = LocalMaxPalette.current
     LazyColumn(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             Text(
                 text = "Plans & Razorpay Integration",
-                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaxStreamColors.TextPrimary,
+                style = MaterialTheme.typography.displayLarge,
+                color = palette.textPrimary,
             )
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "GPLv3-compliant cloud profile management plans & automated Razorpay webhook.",
+                text = "Cloud profile management tiers & automated Razorpay webhook.",
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaxStreamColors.TextSecondary,
+                color = palette.textMuted,
             )
         }
 
@@ -976,21 +984,21 @@ private fun BillingCatalogScreen(config: DashboardConfig) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "${preset.title} (${preset.code})",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaxStreamColors.TextPrimary,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = palette.textPrimary,
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = preset.description,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaxStreamColors.TextSecondary,
+                            color = palette.textMuted,
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         MaxInfoBadge(
                             text = preset.priceLabel,
-                            containerColor = MaxStreamColors.PrimaryContainer,
-                            contentColor = MaxStreamColors.Primary,
+                            containerColor = palette.focusBackground,
+                            contentColor = palette.accent,
                         )
                         MaxInfoBadge(text = "${preset.maxProfiles} profiles")
                     }
@@ -999,19 +1007,19 @@ private fun BillingCatalogScreen(config: DashboardConfig) {
         }
 
         item {
-            MaxSectionLabel("Razorpay Webhook Endpoint")
+            MaxSectionLabel("RAZORPAY WEBHOOK ENDPOINT")
             MaxSurfaceCard {
                 val webhookUrl = "${config.supabaseUrl.trimEnd('/')}/functions/v1/razorpay-webhook"
                 Text(
                     text = "Webhook URL: $webhookUrl",
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaxStreamColors.Green,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = palette.green,
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "Pass Razorpay notes: user_id=<uuid>, plan_code=base_29|plus_39|family_59, allow_custom_addons=true|false, allow_custom_plugins=true|false",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaxStreamColors.TextSecondary,
+                    color = palette.textMuted,
                 )
             }
         }
@@ -1022,37 +1030,87 @@ private fun BillingCatalogScreen(config: DashboardConfig) {
 private fun SettingsScreen(
     config: DashboardConfig,
     adminClient: SupabaseAdminClient,
+    activePalette: MaxPalette,
+    onSelectPalette: (MaxPalette) -> Unit,
     onConfigSaved: (DashboardConfig) -> Unit,
     onStatus: (String, Boolean) -> Unit,
 ) {
+    val palette = LocalMaxPalette.current
     val scope = rememberCoroutineScope()
     var supabaseUrl by remember { mutableStateOf(config.supabaseUrl) }
     var serviceRoleKey by remember { mutableStateOf(config.serviceRoleKey) }
     var testing by remember { mutableStateOf(false) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text(
-            text = "Connection Settings",
-            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-            color = MaxStreamColors.TextPrimary,
-        )
-        MaxSurfaceCard {
-            MaxInputField(
-                value = supabaseUrl,
-                onValueChange = { supabaseUrl = it },
-                label = "Supabase Project URL",
-                placeholder = "https://ypdlhmvuotptyjiredjl.supabase.co",
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        item {
+            Text(
+                text = "Settings",
+                style = MaterialTheme.typography.displayLarge,
+                color = palette.textPrimary,
             )
-            Spacer(modifier = Modifier.height(12.dp))
-            MaxInputField(
-                value = serviceRoleKey,
-                onValueChange = { serviceRoleKey = it },
-                label = "Supabase Service Role Key (stored locally only)",
-                placeholder = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-                visualTransformation = PasswordVisualTransformation(),
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Configure your Supabase admin connection and dashboard appearance.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.textMuted,
             )
-            Spacer(modifier = Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        }
+
+        item {
+            MaxSectionLabel("THEME ACCENT")
+            MaxSurfaceCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    MaxPalettes.all.forEach { option ->
+                        val selected = option.name == activePalette.name
+                        Surface(
+                            onClick = { onSelectPalette(option) },
+                            color = if (selected) palette.focusBackground else palette.card,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, if (selected) option.accent else palette.outline),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(12.dp)
+                                        .background(option.accent, CircleShape),
+                                )
+                                Text(
+                                    text = option.name,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = palette.textPrimary,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            MaxSectionLabel("SUPABASE CONNECTION")
+            MaxSurfaceCard {
+                MaxInputField(
+                    value = supabaseUrl,
+                    onValueChange = { supabaseUrl = it },
+                    label = "Supabase Project URL",
+                    placeholder = "https://ypdlhmvuotptyjiredjl.supabase.co",
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                MaxInputField(
+                    value = serviceRoleKey,
+                    onValueChange = { serviceRoleKey = it },
+                    label = "Supabase Service Role Key (stored locally only)",
+                    placeholder = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+                    visualTransformation = PasswordVisualTransformation(),
+                )
+                Spacer(modifier = Modifier.height(16.dp))
                 MaxPrimaryButton(
                     text = if (testing) "Testing..." else "Test & Save Connection",
                     enabled = !testing && supabaseUrl.isNotBlank() && serviceRoleKey.isNotBlank(),
