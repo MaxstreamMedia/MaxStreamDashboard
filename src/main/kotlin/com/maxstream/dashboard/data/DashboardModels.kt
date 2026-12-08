@@ -1,0 +1,128 @@
+package com.maxstream.dashboard.data
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class DashboardConfig(
+    val supabaseUrl: String = "https://ypdlhmvuotptyjiredjl.supabase.co",
+    val serviceRoleKey: String = "",
+    val defaultManagedAddons: List<String> = emptyList(),
+    val defaultManagedPlugins: List<String> = emptyList(),
+)
+
+@Serializable
+data class AdminUsersResponse(
+    val users: List<AdminAuthUser> = emptyList(),
+)
+
+@Serializable
+data class AdminAuthUser(
+    val id: String,
+    val email: String? = null,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("last_sign_in_at") val lastSignInAt: String? = null,
+    @SerialName("is_anonymous") val isAnonymous: Boolean = false,
+)
+
+@Serializable
+data class UserEntitlementRow(
+    @SerialName("user_id") val userId: String,
+    @SerialName("plan_code") val planCode: String = "free",
+    @SerialName("status") val status: String = "inactive",
+    @SerialName("max_profiles") val maxProfiles: Int = 1,
+    @SerialName("allow_custom_addons") val allowCustomAddons: Boolean = false,
+    @SerialName("allow_custom_plugins") val allowCustomPlugins: Boolean = false,
+    @SerialName("payment_provider") val paymentProvider: String? = null,
+    @SerialName("current_period_end") val currentPeriodEnd: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
+)
+
+@Serializable
+data class ManagedProfileRow(
+    @SerialName("user_id") val userId: String,
+    @SerialName("profile_index") val profileIndex: Int,
+    @SerialName("name") val name: String = "Profile",
+    @SerialName("avatar_color_hex") val avatarColorHex: String = "#1E88E5",
+    @SerialName("uses_primary_addons") val usesPrimaryAddons: Boolean = false,
+    @SerialName("uses_primary_plugins") val usesPrimaryPlugins: Boolean = false,
+)
+
+@Serializable
+data class ManagedAddonRow(
+    @SerialName("id") val id: String? = null,
+    @SerialName("user_id") val userId: String,
+    @SerialName("profile_id") val profileId: Int,
+    @SerialName("url") val url: String,
+    @SerialName("name") val name: String? = null,
+    @SerialName("sort_order") val sortOrder: Int = 0,
+)
+
+@Serializable
+data class ManagedPluginRow(
+    @SerialName("id") val id: String? = null,
+    @SerialName("user_id") val userId: String,
+    @SerialName("profile_id") val profileId: Int,
+    @SerialName("url") val url: String,
+    @SerialName("name") val name: String? = null,
+    @SerialName("enabled") val enabled: Boolean = true,
+    @SerialName("sort_order") val sortOrder: Int = 0,
+)
+
+data class PlanPreset(
+    val code: String,
+    val title: String,
+    val priceLabel: String,
+    val maxProfiles: Int,
+    val allowCustomAddons: Boolean,
+    val allowCustomPlugins: Boolean,
+    val description: String,
+)
+
+val PLAN_PRESETS = listOf(
+    PlanPreset(
+        code = "free",
+        title = "Free",
+        priceLabel = "₹0 / mo",
+        maxProfiles = 1,
+        allowCustomAddons = false,
+        allowCustomPlugins = false,
+        description = "1 profile, managed addons only, no custom URLs.",
+    ),
+    PlanPreset(
+        code = "base_29",
+        title = "Base Managed",
+        priceLabel = "₹29 / mo",
+        maxProfiles = 1,
+        allowCustomAddons = false,
+        allowCustomPlugins = false,
+        description = "1 managed cloud profile with curated addons & extensions synced across Mobile, TV & Desktop.",
+    ),
+    PlanPreset(
+        code = "plus_39",
+        title = "Plus (+1 Profile / BYOC)",
+        priceLabel = "₹39 / mo",
+        maxProfiles = 2,
+        allowCustomAddons = true,
+        allowCustomPlugins = true,
+        description = "Base ₹29 + ₹10 extra profile/BYOC slot. Supports custom addon & extension URLs.",
+    ),
+    PlanPreset(
+        code = "family_59",
+        title = "Family (4 Profiles)",
+        priceLabel = "₹59 / mo",
+        maxProfiles = 4,
+        allowCustomAddons = true,
+        allowCustomPlugins = true,
+        description = "Up to 4 synced cloud profiles across all devices with full BYOC access.",
+    ),
+    PlanPreset(
+        code = "admin",
+        title = "Admin / Full Access",
+        priceLabel = "Internal",
+        maxProfiles = 6,
+        allowCustomAddons = true,
+        allowCustomPlugins = true,
+        description = "Maximum 6 profiles and full custom addon/extension access.",
+    ),
+)
