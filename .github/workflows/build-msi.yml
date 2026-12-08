@@ -24,7 +24,7 @@ jobs:
           java-version: 17
 
       - name: Build MSI Installer
-        run: .\gradlew.bat :packageMsi -Pcompose.desktop.packaging.checkJdkVendor=false --no-daemon --stacktrace
+        run: .\gradlew.bat :packageMsi --no-daemon --stacktrace
 
       - name: Upload MSI Artifact
         uses: actions/upload-artifact@v4
