@@ -71,6 +71,16 @@ data class ManagedPluginRow(
     @SerialName("repo_type") val repoType: String? = null,
 )
 
+@Serializable
+data class TvLoginSessionRow(
+    @SerialName("code") val code: String,
+    @SerialName("user_code") val userCode: String? = null,
+    @SerialName("device_name") val deviceName: String? = null,
+    @SerialName("status") val status: String = "pending",
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("expires_at") val expiresAt: String? = null,
+)
+
 enum class StoreLibraryKind(val label: String) {
     ALL("All Libraries"),
     STREMIO("Stremio Addons"),

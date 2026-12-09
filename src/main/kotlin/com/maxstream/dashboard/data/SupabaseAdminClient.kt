@@ -277,4 +277,52 @@ class SupabaseAdminClient {
         }
         if (!resp.status.isSuccess()) error("HTTP ${resp.status.value}: ${resp.bodyAsText()}")
     }
+
+    suspend fun listTvLoginSessions(config: DashboardConfig): Result<List<TvLoginSessionRow>> = runCatching {
+        validate(config)
+        val resp = client.get("${baseUrl(config)}/rest/v1/tv_login_sessions") {
+            parameter("select", "code,user_code,device_name,status,created_at,expires_at")
+            parameter("status", "eq.pending")
+            parameter("order", "created_at.desc")
+            parameter("limit", 10)
+            header("apikey", config.serviceRoleKey)
+            header(HttpHeaders.Authorization, "Bearer ${config.serviceRoleKey}")
+        }
+        if (!resp.status.isSuccess()) error("HTTP ${resp.status.value}: ${resp.bodyAsText()}")
+        resp.body<List<TvLoginSessionRow>>()
+    }
+
+    suspend fun approveTvLoginSession(
+        config: DashboardConfig,
+        userId: String,
+        codeOrUserCode: String? = null,
+    ): Result<Unit> = runCatching {
+        validate(config)
+        val now = Instant.now()
+        val expires = now.plusSeconds(300)
+        val cleaned = codeOrUserCode?.trim()?.uppercase()?.replace("-", "")?.takeIf { it.isNotBlank() }
+        val resp = client.patch("${baseUrl(config)}/rest/v1/tv_login_sessions") {
+            parameter("status", "eq.pending")
+            if (cleaned != null) {
+                if (cleaned.length <= 8) {
+                    parameter("user_code", "eq.$cleaned")
+                } else {
+                    parameter("code", "eq.${codeOrUserCode!!.trim()}")
+                }
+            }
+            header("apikey", config.serviceRoleKey)
+            header(HttpHeaders.Authorization, "Bearer ${config.serviceRoleKey}")
+            header("Prefer", "return=minimal")
+            contentType(ContentType.Application.Json)
+            setBody(
+                buildJsonObject {
+                    put("status", "approved")
+                    put("approved_user_id", userId)
+                    put("approved_at", now.toString())
+                    put("expires_at", expires.toString())
+                },
+            )
+        }
+        if (!resp.status.isSuccess()) error("HTTP ${resp.status.value}: ${resp.bodyAsText()}")
+    }
 }

@@ -60,6 +60,7 @@ import com.maxstream.dashboard.data.ManagedPluginRow
 import com.maxstream.dashboard.data.ManagedProfileRow
 import com.maxstream.dashboard.data.PLAN_PRESETS
 import com.maxstream.dashboard.data.SupabaseAdminClient
+import com.maxstream.dashboard.data.TvLoginSessionRow
 import com.maxstream.dashboard.data.UserEntitlementRow
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -180,10 +181,13 @@ fun DashboardApp() {
 
                 when (activeSection) {
                     DashboardSection.OVERVIEW -> OverviewScreen(
+                        config = config,
+                        adminClient = adminClient,
                         users = users,
                         entitlements = entitlementsByUser,
                         onNavigate = { activeSection = it },
                         onRefresh = ::refreshAll,
+                        onStatus = ::showStatus,
                     )
                     DashboardSection.USERS -> UsersAndPlansScreen(
                         config = config,
@@ -287,15 +291,46 @@ private fun DashboardSidebar(
 
 @Composable
 private fun OverviewScreen(
+    config: DashboardConfig,
+    adminClient: SupabaseAdminClient,
     users: List<AdminAuthUser>,
     entitlements: Map<String, UserEntitlementRow>,
     onNavigate: (DashboardSection) -> Unit,
     onRefresh: () -> Unit,
+    onStatus: (String, Boolean) -> Unit,
 ) {
     val palette = LocalMaxPalette.current
+    val scope = rememberCoroutineScope()
     val activeCount = entitlements.values.count { it.status == "active" }
     val customCount = entitlements.values.count { it.status == "active" && (it.allowCustomAddons || it.allowCustomPlugins) }
     val totalSlots = entitlements.values.filter { it.status == "active" }.sumOf { it.maxProfiles }
+
+    var tvCodeInput by remember { mutableStateOf("") }
+    var selectedTvUser by remember { mutableStateOf<AdminAuthUser?>(users.firstOrNull()) }
+    var pendingTvSessions by remember { mutableStateOf<List<TvLoginSessionRow>>(emptyList()) }
+    var loadingTv by remember { mutableStateOf(false) }
+
+    fun loadTvSessions() {
+        if (config.serviceRoleKey.isBlank()) return
+        scope.launch {
+            loadingTv = true
+            adminClient.listTvLoginSessions(config)
+                .onSuccess { pendingTvSessions = it }
+            loadingTv = false
+        }
+    }
+
+    LaunchedEffect(users) {
+        if (selectedTvUser == null && users.isNotEmpty()) {
+            selectedTvUser = users.first()
+        }
+    }
+
+    LaunchedEffect(config.serviceRoleKey) {
+        if (config.serviceRoleKey.isNotBlank()) {
+            loadTvSessions()
+        }
+    }
 
     LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
@@ -362,17 +397,150 @@ private fun OverviewScreen(
             MaxSurfaceCard {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     MaxPrimaryButton(
+                        text = "Open Addon Store",
+                        onClick = { onNavigate(DashboardSection.STORE) },
+                    )
+                    MaxSecondaryButton(
                         text = "Manage Users & Plans",
                         onClick = { onNavigate(DashboardSection.USERS) },
                     )
                     MaxSecondaryButton(
-                        text = "Push Addons to Profiles",
+                        text = "Profiles & Addons",
                         onClick = { onNavigate(DashboardSection.PROFILES) },
                     )
                     MaxSecondaryButton(
                         text = "Plans & Razorpay",
                         onClick = { onNavigate(DashboardSection.BILLING) },
                     )
+                }
+            }
+        }
+
+        item {
+            MaxSectionLabel("TV LOGIN APPROVER (1-CLICK)")
+            MaxSurfaceCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Approve TV QR / Short Codes directly without opening Supabase",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.textMuted,
+                    )
+                    MaxSecondaryButton(
+                        text = if (loadingTv) "Checking..." else "Refresh TV Codes",
+                        enabled = !loadingTv && config.serviceRoleKey.isNotBlank(),
+                        onClick = { loadTvSessions() },
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = "Approve as Account:",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.textMuted,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    users.take(5).forEach { user ->
+                        val selected = user.id == selectedTvUser?.id
+                        Surface(
+                            onClick = { selectedTvUser = user },
+                            color = if (selected) palette.accent else palette.card,
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Text(
+                                text = user.email ?: user.id.take(8),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                color = if (selected) palette.onAccent else palette.textPrimary,
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    MaxInputField(
+                        value = tvCodeInput,
+                        onValueChange = { tvCodeInput = it },
+                        label = "TV Code (optional)",
+                        placeholder = "e.g. UNJ-S2D (leave blank to approve all pending)",
+                        modifier = Modifier.weight(1f),
+                    )
+                    MaxPrimaryButton(
+                        text = if (tvCodeInput.isBlank()) "Approve All Pending" else "Approve Code",
+                        enabled = selectedTvUser != null && config.serviceRoleKey.isNotBlank(),
+                        onClick = {
+                            val user = selectedTvUser ?: return@MaxPrimaryButton
+                            scope.launch {
+                                adminClient.approveTvLoginSession(
+                                    config = config,
+                                    userId = user.id,
+                                    codeOrUserCode = tvCodeInput.ifBlank { null },
+                                ).onSuccess {
+                                    val label = tvCodeInput.ifBlank { "all pending TV sessions" }
+                                    tvCodeInput = ""
+                                    loadTvSessions()
+                                    onStatus("Approved $label for ${user.email ?: user.id}", false)
+                                }.onFailure {
+                                    onStatus("Failed to approve TV login: ${it.message}", true)
+                                }
+                            }
+                        },
+                    )
+                }
+
+                if (pendingTvSessions.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = palette.outline)
+                    Spacer(modifier = Modifier.height(10.dp))
+                    pendingTvSessions.forEachIndexed { idx, session ->
+                        if (idx > 0) HorizontalDivider(color = palette.outline)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${session.userCode ?: session.code.take(8)} • ${session.deviceName ?: "Android TV"}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = palette.textPrimary,
+                                )
+                                Text(
+                                    text = "Session: ${session.code.take(12)}...",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.textMuted,
+                                )
+                            }
+                            MaxPrimaryButton(
+                                text = "Approve",
+                                enabled = selectedTvUser != null,
+                                onClick = {
+                                    val user = selectedTvUser ?: return@MaxPrimaryButton
+                                    scope.launch {
+                                        adminClient.approveTvLoginSession(
+                                            config = config,
+                                            userId = user.id,
+                                            codeOrUserCode = session.code,
+                                        ).onSuccess {
+                                            loadTvSessions()
+                                            onStatus("Approved ${session.userCode ?: session.deviceName} for ${user.email ?: user.id}", false)
+                                        }.onFailure {
+                                            onStatus("Approve failed: ${it.message}", true)
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }
