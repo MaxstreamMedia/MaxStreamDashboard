@@ -8,6 +8,7 @@ import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
+import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
@@ -19,6 +20,8 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import java.time.Instant
+import java.util.UUID
 
 class SupabaseAdminClient {
     private val jsonConfig = Json {
@@ -104,6 +107,7 @@ class SupabaseAdminClient {
 
     suspend fun upsertEntitlement(config: DashboardConfig, row: UserEntitlementRow): Result<Unit> = runCatching {
         validate(config)
+        val now = Instant.now().toString()
         val resp = client.post("${baseUrl(config)}/rest/v1/user_entitlements") {
             parameter("on_conflict", "user_id")
             header("apikey", config.serviceRoleKey)
@@ -111,7 +115,17 @@ class SupabaseAdminClient {
             header("Prefer", "resolution=merge-duplicates,return=minimal")
             contentType(ContentType.Application.Json)
             setBody(
-                row.copy(updatedAt = java.time.Instant.now().toString()),
+                buildJsonObject {
+                    put("user_id", row.userId)
+                    put("plan_code", row.planCode)
+                    put("status", row.status)
+                    put("max_profiles", row.maxProfiles.coerceIn(1, 6))
+                    put("allow_custom_addons", row.allowCustomAddons)
+                    put("allow_custom_plugins", row.allowCustomPlugins)
+                    row.paymentProvider?.let { put("payment_provider", it) }
+                    row.currentPeriodEnd?.let { put("current_period_end", it) }
+                    put("updated_at", now)
+                },
             )
         }
         if (!resp.status.isSuccess()) error("HTTP ${resp.status.value}: ${resp.bodyAsText()}")
@@ -144,6 +158,8 @@ class SupabaseAdminClient {
 
     suspend fun addAddon(config: DashboardConfig, row: ManagedAddonRow): Result<Unit> = runCatching {
         validate(config)
+        val now = Instant.now().toString()
+        val id = row.id?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
         val resp = client.post("${baseUrl(config)}/rest/v1/addons") {
             header("apikey", config.serviceRoleKey)
             header(HttpHeaders.Authorization, "Bearer ${config.serviceRoleKey}")
@@ -151,12 +167,33 @@ class SupabaseAdminClient {
             contentType(ContentType.Application.Json)
             setBody(
                 buildJsonObject {
+                    put("id", id)
                     put("user_id", row.userId)
                     put("profile_id", row.profileId)
                     put("url", row.url)
                     row.name?.let { put("name", it) }
-                    put("enabled", true)
+                    put("enabled", row.enabled)
                     put("sort_order", row.sortOrder)
+                    put("created_at", now)
+                    put("updated_at", now)
+                },
+            )
+        }
+        if (!resp.status.isSuccess()) error("HTTP ${resp.status.value}: ${resp.bodyAsText()}")
+    }
+
+    suspend fun toggleAddonEnabled(config: DashboardConfig, id: String, enabled: Boolean): Result<Unit> = runCatching {
+        validate(config)
+        val resp = client.patch("${baseUrl(config)}/rest/v1/addons") {
+            parameter("id", "eq.$id")
+            header("apikey", config.serviceRoleKey)
+            header(HttpHeaders.Authorization, "Bearer ${config.serviceRoleKey}")
+            header("Prefer", "return=minimal")
+            contentType(ContentType.Application.Json)
+            setBody(
+                buildJsonObject {
+                    put("enabled", enabled)
+                    put("updated_at", Instant.now().toString())
                 },
             )
         }
@@ -188,6 +225,8 @@ class SupabaseAdminClient {
 
     suspend fun addPlugin(config: DashboardConfig, row: ManagedPluginRow): Result<Unit> = runCatching {
         validate(config)
+        val now = Instant.now().toString()
+        val id = row.id?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
         val resp = client.post("${baseUrl(config)}/rest/v1/plugins") {
             header("apikey", config.serviceRoleKey)
             header(HttpHeaders.Authorization, "Bearer ${config.serviceRoleKey}")
@@ -195,12 +234,34 @@ class SupabaseAdminClient {
             contentType(ContentType.Application.Json)
             setBody(
                 buildJsonObject {
+                    put("id", id)
                     put("user_id", row.userId)
                     put("profile_id", row.profileId)
                     put("url", row.url)
                     row.name?.let { put("name", it) }
                     put("enabled", row.enabled)
                     put("sort_order", row.sortOrder)
+                    row.repoType?.let { put("repo_type", it) }
+                    put("created_at", now)
+                    put("updated_at", now)
+                },
+            )
+        }
+        if (!resp.status.isSuccess()) error("HTTP ${resp.status.value}: ${resp.bodyAsText()}")
+    }
+
+    suspend fun togglePluginEnabled(config: DashboardConfig, id: String, enabled: Boolean): Result<Unit> = runCatching {
+        validate(config)
+        val resp = client.patch("${baseUrl(config)}/rest/v1/plugins") {
+            parameter("id", "eq.$id")
+            header("apikey", config.serviceRoleKey)
+            header(HttpHeaders.Authorization, "Bearer ${config.serviceRoleKey}")
+            header("Prefer", "return=minimal")
+            contentType(ContentType.Application.Json)
+            setBody(
+                buildJsonObject {
+                    put("enabled", enabled)
+                    put("updated_at", Instant.now().toString())
                 },
             )
         }

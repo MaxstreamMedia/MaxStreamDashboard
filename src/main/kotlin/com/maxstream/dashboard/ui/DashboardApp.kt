@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -67,6 +68,7 @@ import java.time.temporal.ChronoUnit
 enum class DashboardSection(val label: String, val icon: ImageVector) {
     OVERVIEW("Overview", Icons.Rounded.Dashboard),
     USERS("Users & Plans", Icons.Rounded.Group),
+    STORE("Addon Store", Icons.Rounded.Storefront),
     PROFILES("Profiles & Addons", Icons.Rounded.Extension),
     BILLING("Plans & Razorpay", Icons.Rounded.CreditCard),
     SETTINGS("Settings", Icons.Rounded.Settings),
@@ -189,6 +191,12 @@ fun DashboardApp() {
                         users = users,
                         entitlements = entitlementsByUser,
                         onRefresh = ::refreshAll,
+                        onStatus = ::showStatus,
+                    )
+                    DashboardSection.STORE -> AddonStoreScreen(
+                        config = config,
+                        adminClient = adminClient,
+                        users = users,
                         onStatus = ::showStatus,
                     )
                     DashboardSection.PROFILES -> ProfilesAndAddonsScreen(
@@ -711,14 +719,16 @@ private fun ProfilesAndAddonsScreen(
         if (user == null) return
         scope.launch {
             loadingDetails = true
+            var targetProfile = profileId
             adminClient.listProfiles(config, user.id).onSuccess { list ->
                 profiles = list
-                if (list.isNotEmpty() && list.none { it.profileIndex == profileId }) {
-                    selectedProfileIndex = list.first().profileIndex
+                if (list.isNotEmpty() && list.none { it.profileIndex == targetProfile }) {
+                    targetProfile = list.first().profileIndex
+                    selectedProfileIndex = targetProfile
                 }
             }
-            adminClient.listAddons(config, user.id, selectedProfileIndex).onSuccess { addons = it }
-            adminClient.listPlugins(config, user.id, selectedProfileIndex).onSuccess { plugins = it }
+            adminClient.listAddons(config, user.id, targetProfile).onSuccess { addons = it }
+            adminClient.listPlugins(config, user.id, targetProfile).onSuccess { plugins = it }
             loadingDetails = false
         }
     }

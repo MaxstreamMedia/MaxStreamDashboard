@@ -55,6 +55,7 @@ data class ManagedAddonRow(
     @SerialName("profile_id") val profileId: Int,
     @SerialName("url") val url: String,
     @SerialName("name") val name: String? = null,
+    @SerialName("enabled") val enabled: Boolean = true,
     @SerialName("sort_order") val sortOrder: Int = 0,
 )
 
@@ -67,6 +68,32 @@ data class ManagedPluginRow(
     @SerialName("name") val name: String? = null,
     @SerialName("enabled") val enabled: Boolean = true,
     @SerialName("sort_order") val sortOrder: Int = 0,
+    @SerialName("repo_type") val repoType: String? = null,
+)
+
+enum class StoreLibraryKind(val label: String) {
+    ALL("All Libraries"),
+    STREMIO("Stremio Addons"),
+    CLOUDSTREAM("Cloudstream Library"),
+    NUVIO("Nuvio Extensions"),
+}
+
+enum class StoreTargetType {
+    ADDON,
+    PLUGIN_REPO,
+}
+
+data class StoreCatalogItem(
+    val id: String,
+    val name: String,
+    val description: String,
+    val url: String,
+    val library: StoreLibraryKind,
+    val targetType: StoreTargetType,
+    val category: String = "General",
+    val author: String = "Community",
+    val repoType: String? = null,
+    val isLiveFetched: Boolean = false,
 )
 
 data class PlanPreset(
