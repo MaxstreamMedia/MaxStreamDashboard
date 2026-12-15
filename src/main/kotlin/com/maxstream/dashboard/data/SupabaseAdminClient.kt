@@ -325,4 +325,115 @@ class SupabaseAdminClient {
         }
         if (!resp.status.isSuccess()) error("HTTP ${resp.status.value}: ${resp.bodyAsText()}")
     }
+
+    suspend fun listOmniSourceOverrides(config: DashboardConfig): List<OmniSourceOverrideRow> {
+        validate(config)
+        val resp = client.get("${baseUrl(config)}/rest/v1/omni_source_overrides") {
+            parameter("select", "source_key,repo_url,display_alias,tags,icon_url,enabled,updated_at")
+            parameter("order", "updated_at.desc")
+            header("apikey", config.serviceRoleKey)
+            header(HttpHeaders.Authorization, "Bearer ${config.serviceRoleKey}")
+        }
+        if (!resp.status.isSuccess()) error("HTTP ${resp.status.value}: ${resp.bodyAsText()}")
+        return jsonConfig.decodeFromString(resp.bodyAsText())
+    }
+
+    suspend fun upsertOmniSourceOverride(
+        config: DashboardConfig,
+        sourceKey: String,
+        repoUrl: String? = null,
+        displayAlias: String? = null,
+        tags: String? = null,
+        iconUrl: String? = null,
+        enabled: Boolean = true,
+    ) {
+        validate(config)
+        val resp = client.post("${baseUrl(config)}/rest/v1/omni_source_overrides") {
+            parameter("on_conflict", "source_key")
+            header("apikey", config.serviceRoleKey)
+            header(HttpHeaders.Authorization, "Bearer ${config.serviceRoleKey}")
+            header("Prefer", "resolution=merge-duplicates,return=minimal")
+            contentType(ContentType.Application.Json)
+            setBody(
+                buildJsonObject {
+                    put("source_key", sourceKey.trim())
+                    repoUrl?.trim()?.takeIf { it.isNotBlank() }?.let { put("repo_url", it) }
+                    put("display_alias", displayAlias?.trim().orEmpty())
+                    put("tags", tags?.trim().orEmpty())
+                    put("icon_url", iconUrl?.trim().orEmpty())
+                    put("enabled", enabled)
+                    put("updated_at", Instant.now().toString())
+                },
+            )
+        }
+        if (!resp.status.isSuccess()) error("HTTP ${resp.status.value}: ${resp.bodyAsText()}")
+    }
+
+    suspend fun toggleOmniSourceEnabled(
+        config: DashboardConfig,
+        sourceKey: String,
+        enabled: Boolean,
+    ) {
+        validate(config)
+        val resp = client.patch("${baseUrl(config)}/rest/v1/omni_source_overrides") {
+            parameter("source_key", "eq.${sourceKey.trim()}")
+            header("apikey", config.serviceRoleKey)
+            header(HttpHeaders.Authorization, "Bearer ${config.serviceRoleKey}")
+            header("Prefer", "return=minimal")
+            contentType(ContentType.Application.Json)
+            setBody(
+                buildJsonObject {
+                    put("enabled", enabled)
+                    put("updated_at", Instant.now().toString())
+                },
+            )
+        }
+        if (!resp.status.isSuccess()) error("HTTP ${resp.status.value}: ${resp.bodyAsText()}")
+    }
+
+    suspend fun deleteOmniSourceOverride(
+        config: DashboardConfig,
+        sourceKey: String,
+    ) {
+        validate(config)
+        val resp = client.delete("${baseUrl(config)}/rest/v1/omni_source_overrides") {
+            parameter("source_key", "eq.${sourceKey.trim()}")
+            header("apikey", config.serviceRoleKey)
+            header(HttpHeaders.Authorization, "Bearer ${config.serviceRoleKey}")
+        }
+        if (!resp.status.isSuccess()) error("HTTP ${resp.status.value}: ${resp.bodyAsText()}")
+    }
+
+    suspend fun fetchCloudstreamRepoPlugins(repoUrl: String): List<RepoPluginEntryDto> {
+        val cleanUrl = repoUrl.trim()
+        require(cleanUrl.startsWith("http://") || cleanUrl.startsWith("https://")) {
+            "Repo URL must start with http:// or https://"
+        }
+        val body = client.get(cleanUrl).bodyAsText().trim()
+        if (body.startsWith("[")) {
+            return jsonConfig.decodeFromString(body)
+        }
+        val manifest = jsonConfig.decodeFromString<RepoManifestDto>(body)
+        val base = cleanUrl.substringBeforeLast("/", cleanUrl)
+        val allPlugins = mutableListOf<RepoPluginEntryDto>()
+        for (listUrl in manifest.pluginLists) {
+            val resolvedUrl = when {
+                listUrl.startsWith("http://") || listUrl.startsWith("https://") -> listUrl
+                listUrl.startsWith("/") -> {
+                    val schemeEnd = cleanUrl.indexOf("://")
+                    val hostEnd = if (schemeEnd >= 0) cleanUrl.indexOf("/", schemeEnd + 3) else -1
+                    val origin = if (hostEnd >= 0) cleanUrl.substring(0, hostEnd) else cleanUrl
+                    "$origin$listUrl"
+                }
+                else -> "$base/$listUrl"
+            }
+            val listBody = runCatching { client.get(resolvedUrl).bodyAsText().trim() }.getOrNull() ?: continue
+            if (listBody.startsWith("[")) {
+                runCatching { jsonConfig.decodeFromString<List<RepoPluginEntryDto>>(listBody) }
+                    .getOrNull()
+                    ?.let { allPlugins.addAll(it) }
+            }
+        }
+        return allPlugins
+    }
 }

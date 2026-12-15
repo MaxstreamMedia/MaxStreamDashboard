@@ -58,7 +58,9 @@ import com.maxstream.dashboard.data.DashboardConfigStore
 import com.maxstream.dashboard.data.ManagedAddonRow
 import com.maxstream.dashboard.data.ManagedPluginRow
 import com.maxstream.dashboard.data.ManagedProfileRow
+import com.maxstream.dashboard.data.OmniSourceOverrideRow
 import com.maxstream.dashboard.data.PLAN_PRESETS
+import com.maxstream.dashboard.data.RepoPluginEntryDto
 import com.maxstream.dashboard.data.SupabaseAdminClient
 import com.maxstream.dashboard.data.TvLoginSessionRow
 import com.maxstream.dashboard.data.UserEntitlementRow
@@ -883,6 +885,27 @@ private fun ProfilesAndAddonsScreen(
     var newPluginUrl by remember { mutableStateOf("") }
     var loadingDetails by remember { mutableStateOf(false) }
 
+    var omniOverrides by remember { mutableStateOf<List<OmniSourceOverrideRow>>(emptyList()) }
+    var repoInspectUrl by remember { mutableStateOf("") }
+    var loadingRepoPlugins by remember { mutableStateOf(false) }
+    var repoPlugins by remember { mutableStateOf<List<RepoPluginEntryDto>>(emptyList()) }
+    var manualSourceKey by remember { mutableStateOf("") }
+    var manualAlias by remember { mutableStateOf("") }
+    var manualTags by remember { mutableStateOf("") }
+    var manualIconUrl by remember { mutableStateOf("") }
+
+    fun loadGlobalOverrides() {
+        scope.launch {
+            runCatching { adminClient.listOmniSourceOverrides(config) }
+                .onSuccess { omniOverrides = it }
+                .onFailure { onStatus("Failed to load Omni overrides: ${it.message}", true) }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        loadGlobalOverrides()
+    }
+
     fun loadUserDetails(user: AdminAuthUser?, profileId: Int = selectedProfileIndex) {
         if (user == null) return
         scope.launch {
@@ -1124,6 +1147,334 @@ private fun ProfilesAndAddonsScreen(
                                     },
                                 ) {
                                     Icon(Icons.Rounded.Delete, contentDescription = "Remove", tint = palette.red)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                Spacer(modifier = Modifier.height(8.dp))
+                MaxSectionLabel("GLOBAL OMNI SOURCES & DISPLAY MODE")
+                Spacer(modifier = Modifier.height(6.dp))
+                MaxSurfaceCard {
+                    val globalModeRow = omniOverrides.firstOrNull { it.sourceKey == "__global_display_mode__" }
+                    val isIconGrid = globalModeRow?.displayAlias?.equals("icon_grid", ignoreCase = true) == true
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Provider Selector Mode: ${if (isIconGrid) "Icon Grid" else "Alias List"}",
+                                color = palette.textPrimary,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = "Toggle across all Mobile & TV apps between custom alias list and icon grid.",
+                                color = palette.textMuted,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        Switch(
+                            checked = isIconGrid,
+                            onCheckedChange = { checked ->
+                                val modeValue = if (checked) "icon_grid" else "alias"
+                                scope.launch {
+                                    runCatching {
+                                        adminClient.upsertOmniSourceOverride(
+                                            config = config,
+                                            sourceKey = "__global_display_mode__",
+                                            displayAlias = modeValue,
+                                            enabled = true,
+                                        )
+                                    }.onSuccess {
+                                        onStatus("Global Omni display mode set to ${if (checked) "Icon Grid" else "Alias List"}.", false)
+                                        loadGlobalOverrides()
+                                    }.onFailure {
+                                        onStatus("Failed to update display mode: ${it.message}", true)
+                                    }
+                                }
+                            },
+                        )
+                    }
+
+                    HorizontalDivider(color = palette.outline, modifier = Modifier.padding(vertical = 12.dp))
+
+                    Text(
+                        text = "Cloudstream Repo Inspector (Selective Allow-List)",
+                        color = palette.textPrimary,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        MaxInputField(
+                            value = repoInspectUrl,
+                            onValueChange = { repoInspectUrl = it },
+                            label = "Cloudstream repo.json URL",
+                            modifier = Modifier.weight(1f),
+                        )
+                        MaxPrimaryButton(
+                            text = if (loadingRepoPlugins) "Loading..." else "Inspect Repo",
+                            enabled = !loadingRepoPlugins && repoInspectUrl.isNotBlank(),
+                            onClick = {
+                                loadingRepoPlugins = true
+                                scope.launch {
+                                    runCatching { adminClient.fetchCloudstreamRepoPlugins(repoInspectUrl) }
+                                        .onSuccess { list ->
+                                            loadingRepoPlugins = false
+                                            repoPlugins = list
+                                            onStatus("Loaded ${list.size} plugins from repository.", false)
+                                        }
+                                        .onFailure { err ->
+                                            loadingRepoPlugins = false
+                                            onStatus("Repo inspect failed: ${err.message}", true)
+                                        }
+                                }
+                            },
+                        )
+                    }
+
+                    if (repoPlugins.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        repoPlugins.forEachIndexed { idx, plugin ->
+                            if (idx > 0) HorizontalDivider(color = palette.outline, modifier = Modifier.padding(vertical = 6.dp))
+                            val sourceKey = plugin.internalName?.takeIf { it.isNotBlank() } ?: plugin.name
+                            val existing = omniOverrides.firstOrNull { it.sourceKey.equals(sourceKey, ignoreCase = true) }
+                            var aliasDraft by remember(sourceKey, existing?.displayAlias) {
+                                mutableStateOf(existing?.displayAlias.orEmpty())
+                            }
+                            var tagsDraft by remember(sourceKey, existing?.tags) {
+                                mutableStateOf(existing?.tags.orEmpty())
+                            }
+                            val isAllowed = existing?.enabled ?: false
+
+                            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "${plugin.name} ($sourceKey)",
+                                            color = palette.textPrimary,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                        )
+                                        Text(
+                                            text = "Lang: ${plugin.language ?: "multi"} • Icon: ${plugin.iconUrl?.take(48) ?: "none"}",
+                                            color = palette.textMuted,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Switch(
+                                        checked = isAllowed,
+                                        onCheckedChange = { checked ->
+                                            scope.launch {
+                                                runCatching {
+                                                    adminClient.upsertOmniSourceOverride(
+                                                        config = config,
+                                                        sourceKey = sourceKey,
+                                                        repoUrl = repoInspectUrl,
+                                                        displayAlias = aliasDraft,
+                                                        tags = tagsDraft,
+                                                        iconUrl = plugin.iconUrl,
+                                                        enabled = checked,
+                                                    )
+                                                }.onSuccess {
+                                                    loadGlobalOverrides()
+                                                }.onFailure {
+                                                    onStatus("Failed to update $sourceKey: ${it.message}", true)
+                                                }
+                                            }
+                                        },
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    MaxInputField(
+                                        value = aliasDraft,
+                                        onValueChange = { aliasDraft = it },
+                                        label = "Display Alias (e.g. Server 1)",
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    MaxInputField(
+                                        value = tagsDraft,
+                                        onValueChange = { tagsDraft = it },
+                                        label = "Tags (e.g. Hindi, 4K)",
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    MaxPrimaryButton(
+                                        text = "Save",
+                                        onClick = {
+                                            scope.launch {
+                                                runCatching {
+                                                    adminClient.upsertOmniSourceOverride(
+                                                        config = config,
+                                                        sourceKey = sourceKey,
+                                                        repoUrl = repoInspectUrl,
+                                                        displayAlias = aliasDraft,
+                                                        tags = tagsDraft,
+                                                        iconUrl = plugin.iconUrl,
+                                                        enabled = isAllowed,
+                                                    )
+                                                }.onSuccess {
+                                                    onStatus("Saved override for $sourceKey.", false)
+                                                    loadGlobalOverrides()
+                                                }.onFailure {
+                                                    onStatus("Save failed: ${it.message}", true)
+                                                }
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = palette.outline, modifier = Modifier.padding(vertical = 12.dp))
+
+                    Text(
+                        text = "Manual Override / Saved Global Rules",
+                        color = palette.textPrimary,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        MaxInputField(
+                            value = manualSourceKey,
+                            onValueChange = { manualSourceKey = it },
+                            label = "Source Key / ID",
+                            modifier = Modifier.weight(1f),
+                        )
+                        MaxInputField(
+                            value = manualAlias,
+                            onValueChange = { manualAlias = it },
+                            label = "Alias",
+                            modifier = Modifier.weight(1f),
+                        )
+                        MaxInputField(
+                            value = manualTags,
+                            onValueChange = { manualTags = it },
+                            label = "Tags",
+                            modifier = Modifier.weight(1f),
+                        )
+                        MaxInputField(
+                            value = manualIconUrl,
+                            onValueChange = { manualIconUrl = it },
+                            label = "Icon URL",
+                            modifier = Modifier.weight(1f),
+                        )
+                        MaxPrimaryButton(
+                            text = "Save",
+                            enabled = manualSourceKey.isNotBlank(),
+                            onClick = {
+                                scope.launch {
+                                    runCatching {
+                                        adminClient.upsertOmniSourceOverride(
+                                            config = config,
+                                            sourceKey = manualSourceKey,
+                                            repoUrl = repoInspectUrl.takeIf { it.isNotBlank() },
+                                            displayAlias = manualAlias,
+                                            tags = manualTags,
+                                            iconUrl = manualIconUrl,
+                                            enabled = true,
+                                        )
+                                    }.onSuccess {
+                                        manualSourceKey = ""
+                                        manualAlias = ""
+                                        manualTags = ""
+                                        manualIconUrl = ""
+                                        onStatus("Saved manual Omni override.", false)
+                                        loadGlobalOverrides()
+                                    }.onFailure {
+                                        onStatus("Failed to save override: ${it.message}", true)
+                                    }
+                                }
+                            },
+                        )
+                    }
+
+                    val savedRules = omniOverrides.filter { it.sourceKey != "__global_display_mode__" }
+                    if (savedRules.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        savedRules.forEachIndexed { idx, row ->
+                            if (idx > 0) HorizontalDivider(color = palette.outline)
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${row.sourceKey} -> ${row.displayAlias?.ifBlank { "(no alias)" } ?: "(no alias)"}",
+                                        color = palette.textPrimary,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                    val meta = buildString {
+                                        if (!row.tags.isNullOrBlank()) append("Tags: ${row.tags}  ")
+                                        if (!row.repoUrl.isNullOrBlank()) append("Repo: ${row.repoUrl.take(40)}")
+                                    }
+                                    if (meta.isNotBlank()) {
+                                        Text(
+                                            text = meta,
+                                            color = palette.textMuted,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Switch(
+                                        checked = row.enabled,
+                                        onCheckedChange = { checked ->
+                                            scope.launch {
+                                                runCatching {
+                                                    adminClient.toggleOmniSourceEnabled(config, row.sourceKey, checked)
+                                                }.onSuccess {
+                                                    loadGlobalOverrides()
+                                                }.onFailure {
+                                                    onStatus("Failed to toggle ${row.sourceKey}: ${it.message}", true)
+                                                }
+                                            }
+                                        },
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            scope.launch {
+                                                runCatching {
+                                                    adminClient.deleteOmniSourceOverride(config, row.sourceKey)
+                                                }.onSuccess {
+                                                    loadGlobalOverrides()
+                                                }.onFailure {
+                                                    onStatus("Failed to delete ${row.sourceKey}: ${it.message}", true)
+                                                }
+                                            }
+                                        },
+                                    ) {
+                                        Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = palette.red)
+                                    }
                                 }
                             }
                         }

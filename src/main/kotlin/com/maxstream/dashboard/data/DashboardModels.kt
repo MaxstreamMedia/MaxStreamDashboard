@@ -72,6 +72,35 @@ data class ManagedPluginRow(
 )
 
 @Serializable
+data class OmniSourceOverrideRow(
+    @SerialName("source_key") val sourceKey: String,
+    @SerialName("repo_url") val repoUrl: String? = null,
+    @SerialName("display_alias") val displayAlias: String? = null,
+    @SerialName("tags") val tags: String? = null,
+    @SerialName("icon_url") val iconUrl: String? = null,
+    @SerialName("enabled") val enabled: Boolean = true,
+    @SerialName("updated_at") val updatedAt: String? = null,
+)
+
+@Serializable
+data class RepoManifestDto(
+    val name: String = "",
+    val pluginLists: List<String> = emptyList(),
+)
+
+@Serializable
+data class RepoPluginEntryDto(
+    val name: String = "",
+    val internalName: String = "",
+    val description: String? = null,
+    val tvTypes: List<String>? = null,
+    val iconUrl: String? = null,
+    val url: String = "",
+    val language: String? = null,
+    val status: Int = 1,
+)
+
+@Serializable
 data class TvLoginSessionRow(
     @SerialName("code") val code: String,
     @SerialName("user_code") val userCode: String? = null,
