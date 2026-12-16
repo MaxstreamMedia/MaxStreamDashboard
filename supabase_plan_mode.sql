@@ -129,3 +129,65 @@ BEGIN
   RETURN v_count;
 END;
 $$;
+
+-- 3-Day Free Trial on Account Creation (integrated into existing on_auth_user_created_addons trigger)
+CREATE OR REPLACE FUNCTION public.handle_new_user_default_addons()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public', 'auth', 'extensions', 'pg_temp'
+AS $function$
+DECLARE
+    catalog_url text := public.nuvio_default_catalog_url();
+BEGIN
+    INSERT INTO public.addons (user_id, profile_id, url, name, enabled, sort_order)
+    SELECT new.id, 1, catalog_url, 'Nuvio Catalog Addon', true, 0
+    WHERE NOT EXISTS (
+        SELECT 1
+        FROM public.addons
+        WHERE user_id = new.id
+          AND profile_id = 1
+          AND md5(url) = md5(catalog_url)
+    );
+
+    INSERT INTO public.addons (user_id, profile_id, url, name, enabled, sort_order)
+    SELECT new.id, 1, 'https://opensubtitles-v3.strem.io', 'OpenSubtitles v3', true, 1
+    WHERE NOT EXISTS (
+        SELECT 1
+        FROM public.addons
+        WHERE user_id = new.id
+          AND profile_id = 1
+          AND md5(url) = md5('https://opensubtitles-v3.strem.io')
+    );
+
+    IF COALESCE(new.is_anonymous, false) = false THEN
+        INSERT INTO public.user_entitlements (
+            user_id,
+            plan_code,
+            status,
+            max_profiles,
+            allow_custom_addons,
+            allow_custom_plugins,
+            addon_mode,
+            payment_provider,
+            current_period_end,
+            updated_at
+        )
+        VALUES (
+            new.id,
+            'base_29',
+            'active',
+            1,
+            false,
+            false,
+            'plan',
+            'free_trial',
+            now() + interval '3 days',
+            now()
+        )
+        ON CONFLICT (user_id) DO NOTHING;
+    END IF;
+
+    RETURN new;
+END;
+$function$;

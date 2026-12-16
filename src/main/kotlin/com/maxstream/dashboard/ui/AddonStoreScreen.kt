@@ -64,6 +64,10 @@ import com.maxstream.dashboard.data.DashboardConfig
 import com.maxstream.dashboard.data.ManagedAddonRow
 import com.maxstream.dashboard.data.ManagedPluginRow
 import com.maxstream.dashboard.data.ManagedProfileRow
+import com.maxstream.dashboard.data.PLAN_PRESETS
+import com.maxstream.dashboard.data.PlanAddonRow
+import com.maxstream.dashboard.data.PlanPluginRow
+import com.maxstream.dashboard.data.PlanPreset
 import com.maxstream.dashboard.data.StoreCatalogItem
 import com.maxstream.dashboard.data.StoreLibraryKind
 import com.maxstream.dashboard.data.StoreTargetType
@@ -86,6 +90,12 @@ fun AddonStoreScreen(
     var searchQuery by remember { mutableStateOf("") }
     var customRepoUrl by remember { mutableStateOf("") }
     var syncingStore by remember { mutableStateOf(false) }
+    var expandingRepoId by remember { mutableStateOf<String?>(null) }
+
+    var isPlanMode by remember { mutableStateOf(true) }
+    var selectedPlan by remember { mutableStateOf<PlanPreset>(PLAN_PRESETS.first { it.code == "base_29" }) }
+    var planAddons by remember { mutableStateOf<List<PlanAddonRow>>(emptyList()) }
+    var planPlugins by remember { mutableStateOf<List<PlanPluginRow>>(emptyList()) }
 
     var selectedUser by remember { mutableStateOf<AdminAuthUser?>(users.firstOrNull()) }
     var profiles by remember { mutableStateOf<List<ManagedProfileRow>>(emptyList()) }
@@ -124,17 +134,82 @@ fun AddonStoreScreen(
         }
     }
 
+    fun refreshTargetPlan(planCode: String = selectedPlan.code) {
+        scope.launch {
+            loadingTarget = true
+            runCatching { adminClient.listPlanAddons(config, planCode) }
+                .onSuccess { planAddons = it }
+            runCatching { adminClient.listPlanPlugins(config, planCode) }
+                .onSuccess { planPlugins = it }
+            loadingTarget = false
+        }
+    }
+
+    LaunchedEffect(selectedPlan.code) {
+        refreshTargetPlan(selectedPlan.code)
+    }
+
     LaunchedEffect(selectedUser?.id, selectedProfileIndex) {
         refreshTargetUser(selectedUser, selectedProfileIndex)
     }
 
     fun activateStoreItem(item: StoreCatalogItem) {
+        val cleanUrl = item.url.trim()
+        if (isPlanMode) {
+            val plan = selectedPlan
+            scope.launch {
+                when (item.targetType) {
+                    StoreTargetType.ADDON -> {
+                        if (planAddons.any { it.url.equals(cleanUrl, ignoreCase = true) }) {
+                            onStatus("${item.name} is already in ${plan.title}", false)
+                            return@launch
+                        }
+                        runCatching {
+                            adminClient.upsertPlanAddon(
+                                config = config,
+                                planCode = plan.code,
+                                url = cleanUrl,
+                                name = item.name,
+                                sortOrder = planAddons.size,
+                            )
+                        }.onSuccess {
+                            refreshTargetPlan(plan.code)
+                            onStatus("Added ${item.name} to ${plan.title}. Click Sync Plan to push to active users.", false)
+                        }.onFailure {
+                            onStatus("Failed to add ${item.name}: ${it.message}", true)
+                        }
+                    }
+                    StoreTargetType.PLUGIN_REPO -> {
+                        if (planPlugins.any { it.url.equals(cleanUrl, ignoreCase = true) }) {
+                            onStatus("${item.name} is already in ${plan.title}", false)
+                            return@launch
+                        }
+                        runCatching {
+                            adminClient.upsertPlanPlugin(
+                                config = config,
+                                planCode = plan.code,
+                                url = cleanUrl,
+                                name = item.name,
+                                repoType = item.repoType,
+                                sortOrder = planPlugins.size,
+                            )
+                        }.onSuccess {
+                            refreshTargetPlan(plan.code)
+                            onStatus("Added ${item.name} to ${plan.title}. Click Sync Plan to push to active users.", false)
+                        }.onFailure {
+                            onStatus("Failed to add ${item.name}: ${it.message}", true)
+                        }
+                    }
+                }
+            }
+            return
+        }
+
         val user = selectedUser
         if (user == null) {
             onStatus("Select a target user on the right panel first.", true)
             return
         }
-        val cleanUrl = item.url.trim()
         scope.launch {
             when (item.targetType) {
                 StoreTargetType.ADDON -> {
@@ -220,9 +295,14 @@ fun AddonStoreScreen(
         }
     }
 
-    val activeUrls = remember(activeAddons, activePlugins) {
-        (activeAddons.filter { it.enabled }.map { it.url.lowercase() } +
-            activePlugins.filter { it.enabled }.map { it.url.lowercase() }).toSet()
+    val activeUrls = remember(isPlanMode, planAddons, planPlugins, activeAddons, activePlugins) {
+        if (isPlanMode) {
+            (planAddons.filter { it.enabled }.map { it.url.lowercase() } +
+                planPlugins.filter { it.enabled }.map { it.url.lowercase() }).toSet()
+        } else {
+            (activeAddons.filter { it.enabled }.map { it.url.lowercase() } +
+                activePlugins.filter { it.enabled }.map { it.url.lowercase() }).toSet()
+        }
     }
 
     val isHoveringDropZone = draggingItem != null && dropZoneBounds?.contains(dragPointerInRoot) == true
@@ -458,18 +538,62 @@ fun AddonStoreScreen(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                                if (isActive) {
-                                    MaxInfoBadge(
-                                        text = "Active",
-                                        containerColor = palette.greenBg,
-                                        contentColor = palette.green,
-                                    )
-                                } else {
-                                    MaxPrimaryButton(
-                                        text = "Activate",
-                                        enabled = selectedUser != null,
-                                        onClick = { activateStoreItem(item) },
-                                    )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (item.library == StoreLibraryKind.CLOUDSTREAM && !item.url.contains("#plugin=")) {
+                                        MaxPrimaryButton(
+                                            text = if (expandingRepoId == item.id) "..." else "Plugins",
+                                            enabled = expandingRepoId == null,
+                                            onClick = {
+                                                expandingRepoId = item.id
+                                                scope.launch {
+                                                    runCatching { adminClient.fetchCloudstreamRepoPlugins(item.url) }
+                                                        .onSuccess { plugins ->
+                                                            expandingRepoId = null
+                                                            val pluginCards = plugins.map { plugin ->
+                                                                val key = plugin.internalName?.takeIf { it.isNotBlank() } ?: plugin.name
+                                                                StoreCatalogItem(
+                                                                    id = "cs_plugin_${item.id}_$key",
+                                                                    name = plugin.name,
+                                                                    description = "From ${item.name} • Lang: ${plugin.language ?: "multi"}",
+                                                                    url = "${item.url}#plugin=$key",
+                                                                    library = StoreLibraryKind.CLOUDSTREAM,
+                                                                    targetType = StoreTargetType.PLUGIN_REPO,
+                                                                    category = "Single Plugin",
+                                                                    author = item.name,
+                                                                    repoType = item.repoType,
+                                                                    isLiveFetched = true,
+                                                                )
+                                                            }
+                                                            val existingIds = pluginCards.map { it.id }.toSet()
+                                                            val withoutOld = storeItems.filterNot { it.id in existingIds }
+                                                            val insertIdx = withoutOld.indexOfFirst { it.id == item.id }.let { if (it >= 0) it + 1 else 0 }
+                                                            storeItems = withoutOld.toMutableList().apply { addAll(insertIdx, pluginCards) }
+                                                            onStatus("Loaded ${pluginCards.size} individual plugins from ${item.name}. Drag any plugin to a Plan or User.", false)
+                                                        }
+                                                        .onFailure { err ->
+                                                            expandingRepoId = null
+                                                            onStatus("Failed to inspect ${item.name}: ${err.message}", true)
+                                                        }
+                                                }
+                                            },
+                                        )
+                                    }
+                                    if (isActive) {
+                                        MaxInfoBadge(
+                                            text = "Active",
+                                            containerColor = palette.greenBg,
+                                            contentColor = palette.green,
+                                        )
+                                    } else {
+                                        MaxPrimaryButton(
+                                            text = "Activate",
+                                            enabled = isPlanMode || selectedUser != null,
+                                            onClick = { activateStoreItem(item) },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -477,37 +601,76 @@ fun AddonStoreScreen(
                 }
             }
 
-            // ── Right: Target User & Drop Zone ───────────────────────────────
+            // ── Right: Target Plan / User & Drop Zone ────────────────────────
             Column(
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                MaxSectionLabel("TARGET USER ACCOUNT")
-                Surface(
-                    modifier = Modifier.fillMaxWidth().height(155.dp),
-                    color = palette.surface,
-                    shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(1.dp, palette.outline),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (users.isEmpty()) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("No users loaded", color = palette.textMuted)
+                    listOf(true to "Plan Mode", false to "User Mode").forEach { (planFlag, label) ->
+                        val active = isPlanMode == planFlag
+                        Surface(
+                            onClick = { isPlanMode = planFlag },
+                            modifier = Modifier.weight(1f),
+                            color = if (active) palette.accent else palette.surface,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, if (active) palette.accent else palette.outline),
+                        ) {
+                            Text(
+                                text = label,
+                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 12.dp),
+                                color = if (active) palette.onAccent else palette.textPrimary,
+                                style = MaterialTheme.typography.labelLarge,
+                            )
                         }
-                    } else {
+                    }
+                }
+
+                if (isPlanMode) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        MaxSectionLabel("TARGET PLAN")
+                        MaxPrimaryButton(
+                            text = "Sync Plan",
+                            onClick = {
+                                scope.launch {
+                                    runCatching { adminClient.syncPlanToUsers(config, selectedPlan.code) }
+                                        .onSuccess { count ->
+                                            onStatus("Synced ${selectedPlan.title} to $count active user(s).", false)
+                                        }
+                                        .onFailure { err ->
+                                            onStatus("Sync failed: ${err.message}", true)
+                                        }
+                                }
+                            },
+                        )
+                    }
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().height(155.dp),
+                        color = palette.surface,
+                        shape = RoundedCornerShape(18.dp),
+                        border = BorderStroke(1.dp, palette.outline),
+                    ) {
                         LazyColumn(
                             modifier = Modifier.padding(8.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            items(users, key = { it.id }) { user ->
-                                val selected = user.id == selectedUser?.id
+                            items(PLAN_PRESETS, key = { it.code }) { preset ->
+                                val selected = preset.code == selectedPlan.code
                                 Surface(
-                                    onClick = { selectedUser = user },
+                                    onClick = { selectedPlan = preset },
                                     color = if (selected) palette.focusBackground else palette.card,
                                     shape = RoundedCornerShape(10.dp),
                                     border = BorderStroke(1.dp, if (selected) palette.accent else palette.outline),
                                 ) {
                                     Text(
-                                        text = user.email ?: user.id,
+                                        text = "${preset.title} (${preset.priceLabel})",
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -518,39 +681,77 @@ fun AddonStoreScreen(
                             }
                         }
                     }
-                }
-
-                // Profile selector
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    MaxSectionLabel("TARGET PROFILE")
-                    if (loadingTarget) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    }
-                }
-                val profileChips = if (profiles.isNotEmpty()) {
-                    profiles.map { it.profileIndex to "#${it.profileIndex} ${it.name}" }
                 } else {
-                    listOf(1 to "#1 Primary", 2 to "#2 Profile")
-                }
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(profileChips) { (idx, label) ->
-                        val active = idx == selectedProfileIndex
-                        Surface(
-                            onClick = { selectedProfileIndex = idx },
-                            color = if (active) palette.accent else palette.surface,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, if (active) palette.accent else palette.outline),
-                        ) {
-                            Text(
-                                text = label,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                color = if (active) palette.onAccent else palette.textPrimary,
-                                style = MaterialTheme.typography.labelMedium,
-                            )
+                    MaxSectionLabel("TARGET USER ACCOUNT")
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().height(155.dp),
+                        color = palette.surface,
+                        shape = RoundedCornerShape(18.dp),
+                        border = BorderStroke(1.dp, palette.outline),
+                    ) {
+                        if (users.isEmpty()) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text("No users loaded", color = palette.textMuted)
+                            }
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.padding(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                items(users, key = { it.id }) { user ->
+                                    val selected = user.id == selectedUser?.id
+                                    Surface(
+                                        onClick = { selectedUser = user },
+                                        color = if (selected) palette.focusBackground else palette.card,
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, if (selected) palette.accent else palette.outline),
+                                    ) {
+                                        Text(
+                                            text = user.email ?: user.id,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                                            color = palette.textPrimary,
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Profile selector
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        MaxSectionLabel("TARGET PROFILE")
+                        if (loadingTarget) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        }
+                    }
+                    val profileChips = if (profiles.isNotEmpty()) {
+                        profiles.map { it.profileIndex to "#${it.profileIndex} ${it.name}" }
+                    } else {
+                        listOf(1 to "#1 Primary", 2 to "#2 Profile")
+                    }
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(profileChips) { (idx, label) ->
+                            val active = idx == selectedProfileIndex
+                            Surface(
+                                onClick = { selectedProfileIndex = idx },
+                                color = if (active) palette.accent else palette.surface,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, if (active) palette.accent else palette.outline),
+                            ) {
+                                Text(
+                                    text = label,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    color = if (active) palette.onAccent else palette.textPrimary,
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
                         }
                     }
                 }
@@ -589,16 +790,21 @@ fun AddonStoreScreen(
                         Text(
                             text = when {
                                 isHoveringDropZone -> "Release to Activate ${draggingItem?.name ?: ""}"
+                                draggingItem != null && isPlanMode -> "Drop here for ${selectedPlan.title}"
                                 draggingItem != null -> "Drop here for ${selectedUser?.email ?: "user"} • Profile #$selectedProfileIndex"
-                                else -> "Drag & Drop Addon or Extension Here"
+                                else -> "Drag & Drop Addon or Single Plugin Here"
                             },
                             style = MaterialTheme.typography.titleMedium,
                             color = if (draggingItem != null) palette.accent else palette.textPrimary,
                         )
                         Text(
-                            text = selectedUser?.let {
-                                "Active target: ${it.email ?: it.id} (Profile #$selectedProfileIndex)"
-                            } ?: "Select a user above to enable activation",
+                            text = if (isPlanMode) {
+                                "Active target: ${selectedPlan.title} (${selectedPlan.code})"
+                            } else {
+                                selectedUser?.let {
+                                    "Active target: ${it.email ?: it.id} (Profile #$selectedProfileIndex)"
+                                } ?: "Select a user above to enable activation"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.textMuted,
                             maxLines = 1,
@@ -607,15 +813,92 @@ fun AddonStoreScreen(
                     }
                 }
 
-                // Active Addons & Extensions on Selected Profile
-                MaxSectionLabel("ACTIVE ON PROFILE #$selectedProfileIndex (${activeAddons.size} Addons • ${activePlugins.size} Repos)")
+                // Active Addons & Extensions on Selected Plan or Profile
+                MaxSectionLabel(
+                    if (isPlanMode) {
+                        "ACTIVE ON ${selectedPlan.title.uppercase()} (${planAddons.size} Addons • ${planPlugins.size} Plugins)"
+                    } else {
+                        "ACTIVE ON PROFILE #$selectedProfileIndex (${activeAddons.size} Addons • ${activePlugins.size} Repos)"
+                    }
+                )
                 Surface(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     color = palette.surface,
                     shape = RoundedCornerShape(20.dp),
                     border = BorderStroke(1.dp, palette.outline),
                 ) {
-                    if (activeAddons.isEmpty() && activePlugins.isEmpty()) {
+                    if (isPlanMode) {
+                        if (planAddons.isEmpty() && planPlugins.isEmpty()) {
+                            Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "No addons or plugins configured for ${selectedPlan.title} yet.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.textMuted,
+                                )
+                            }
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (planAddons.isNotEmpty()) {
+                                    item {
+                                        Text(
+                                            text = "PLAN STREMIO ADDONS",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = palette.textMuted,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
+                                    items(planAddons, key = { it.id ?: it.url }) { addon ->
+                                        ActiveItemRow(
+                                            title = addon.name?.takeIf { it.isNotBlank() } ?: addon.url,
+                                            subtitle = addon.url,
+                                            enabled = addon.enabled,
+                                            onToggle = {},
+                                            onDelete = {
+                                                val id = addon.id ?: return@ActiveItemRow
+                                                scope.launch {
+                                                    runCatching { adminClient.deletePlanAddon(config, id) }
+                                                        .onSuccess { refreshTargetPlan() }
+                                                        .onFailure { onStatus("Delete failed: ${it.message}", true) }
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+                                if (planPlugins.isNotEmpty()) {
+                                    item {
+                                        if (planAddons.isNotEmpty()) {
+                                            HorizontalDivider(color = palette.outline, modifier = Modifier.padding(vertical = 6.dp))
+                                        }
+                                        Text(
+                                            text = "PLAN CLOUDSTREAM & NUVIO PLUGINS",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = palette.textMuted,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
+                                    items(planPlugins, key = { it.id ?: it.url }) { plugin ->
+                                        ActiveItemRow(
+                                            title = plugin.name?.takeIf { it.isNotBlank() } ?: plugin.url,
+                                            subtitle = plugin.url,
+                                            enabled = plugin.enabled,
+                                            onToggle = {},
+                                            onDelete = {
+                                                val id = plugin.id ?: return@ActiveItemRow
+                                                scope.launch {
+                                                    runCatching { adminClient.deletePlanPlugin(config, id) }
+                                                        .onSuccess { refreshTargetPlan() }
+                                                        .onFailure { onStatus("Delete failed: ${it.message}", true) }
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else if (activeAddons.isEmpty() && activePlugins.isEmpty()) {
                         Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
                             Text(
                                 text = "No addons or extensions active on this profile yet.",
