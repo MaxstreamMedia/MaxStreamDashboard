@@ -214,3 +214,18 @@ val PLAN_PRESETS = listOf(
         description = "Maximum 6 profiles and full custom addon/extension access.",
     ),
 )
+
+@Serializable
+data class GitHubReleaseDto(
+    @SerialName("tag_name") val tagName: String = "",
+    @SerialName("name") val name: String = "",
+    @SerialName("html_url") val htmlUrl: String = "",
+    @SerialName("assets") val assets: List<GitHubAssetDto> = emptyList(),
+)
+
+@Serializable
+data class GitHubAssetDto(
+    @SerialName("name") val name: String = "",
+    @SerialName("browser_download_url") val browserDownloadUrl: String = "",
+    @SerialName("size") val size: Long = 0L,
+)

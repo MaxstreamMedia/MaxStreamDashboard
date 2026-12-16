@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-msi:
@@ -24,7 +24,7 @@ jobs:
           java-version: 17
 
       - name: Build MSI Installer
-        run: .\gradlew.bat :packageMsi --no-daemon --stacktrace
+        run: .\gradlew.bat :packageMsi -PdashboardVersion=1.0.${{ github.run_number }} --no-daemon --stacktrace
 
       - name: Upload MSI Artifact
         uses: actions/upload-artifact@v4
@@ -32,3 +32,11 @@ jobs:
           name: maxstream-dashboard-msi
           path: build/compose/binaries/main/msi/*.msi
           if-no-files-found: error
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: MaxStream Dashboard v1.0.${{ github.run_number }}
+          files: build/compose/binaries/main/msi/*.msi
+          make_latest: true

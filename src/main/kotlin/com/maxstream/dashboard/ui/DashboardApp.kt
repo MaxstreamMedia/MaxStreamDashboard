@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import com.maxstream.dashboard.data.AdminAuthUser
 import com.maxstream.dashboard.data.DashboardConfig
 import com.maxstream.dashboard.data.DashboardConfigStore
+import com.maxstream.dashboard.data.GitHubReleaseDto
 import com.maxstream.dashboard.data.ManagedAddonRow
 import com.maxstream.dashboard.data.ManagedPluginRow
 import com.maxstream.dashboard.data.ManagedProfileRow
@@ -98,6 +99,54 @@ fun DashboardApp() {
     var statusBanner by remember { mutableStateOf<String?>(null) }
     var isErrorBanner by remember { mutableStateOf(false) }
 
+    val currentVersion = remember { adminClient.getCurrentDashboardVersion() }
+    var availableRelease by remember { mutableStateOf<GitHubReleaseDto?>(null) }
+    var checkingUpdate by remember { mutableStateOf(false) }
+    var installingUpdate by remember { mutableStateOf(false) }
+
+    fun checkForUpdate(manual: Boolean = false) {
+        scope.launch {
+            checkingUpdate = true
+            adminClient.checkLatestDashboardRelease()
+                .onSuccess { release ->
+                    checkingUpdate = false
+                    if (release != null && adminClient.isNewerVersion(release.tagName, currentVersion)) {
+                        availableRelease = release
+                        if (manual) showStatus("Update available: ${release.tagName}", false)
+                    } else {
+                        availableRelease = null
+                        if (manual) showStatus("MaxStream Dashboard is up to date (v$currentVersion).", false)
+                    }
+                }
+                .onFailure { err ->
+                    checkingUpdate = false
+                    if (manual) showStatus("Update check failed: ${err.message}", true)
+                }
+        }
+    }
+
+    fun installAvailableUpdate() {
+        val release = availableRelease ?: return
+        val msiAsset = release.assets.firstOrNull { it.name.endsWith(".msi", ignoreCase = true) }
+        if (msiAsset == null) {
+            showStatus("No MSI installer found in release ${release.tagName}.", true)
+            return
+        }
+        scope.launch {
+            installingUpdate = true
+            showStatus("Downloading ${msiAsset.name}...", false)
+            adminClient.downloadAndLaunchMsiUpdate(msiAsset.browserDownloadUrl, msiAsset.name)
+                .onSuccess {
+                    installingUpdate = false
+                    showStatus("Installer launched for ${release.tagName}. Complete the setup wizard to finish updating.", false)
+                }
+                .onFailure { err ->
+                    installingUpdate = false
+                    showStatus("Update install failed: ${err.message}", true)
+                }
+        }
+    }
+
     fun showStatus(message: String, isError: Boolean = false) {
         statusBanner = message
         isErrorBanner = isError
@@ -127,6 +176,7 @@ fun DashboardApp() {
         if (config.serviceRoleKey.isNotBlank()) {
             refreshAll()
         }
+        checkForUpdate(manual = false)
     }
 
     MaxStreamTheme(palette = activePalette) {
@@ -140,6 +190,10 @@ fun DashboardApp() {
                 activeSection = activeSection,
                 isConnected = config.serviceRoleKey.isNotBlank() && users.isNotEmpty(),
                 isLoading = isLoading,
+                currentVersion = currentVersion,
+                updateTag = availableRelease?.tagName,
+                installingUpdate = installingUpdate,
+                onInstallUpdate = ::installAvailableUpdate,
                 onSelectSection = { activeSection = it },
                 onRefresh = ::refreshAll,
             )
@@ -221,6 +275,12 @@ fun DashboardApp() {
                         config = config,
                         adminClient = adminClient,
                         activePalette = activePalette,
+                        currentVersion = currentVersion,
+                        availableRelease = availableRelease,
+                        checkingUpdate = checkingUpdate,
+                        installingUpdate = installingUpdate,
+                        onCheckUpdate = { checkForUpdate(manual = true) },
+                        onInstallUpdate = ::installAvailableUpdate,
                         onSelectPalette = { activePalette = it },
                         onConfigSaved = { updated ->
                             config = updated
@@ -240,6 +300,10 @@ private fun DashboardSidebar(
     activeSection: DashboardSection,
     isConnected: Boolean,
     isLoading: Boolean,
+    currentVersion: String,
+    updateTag: String?,
+    installingUpdate: Boolean,
+    onInstallUpdate: () -> Unit,
     onSelectSection: (DashboardSection) -> Unit,
     onRefresh: () -> Unit,
 ) {
@@ -284,12 +348,29 @@ private fun DashboardSidebar(
             }
 
             Spacer(modifier = Modifier.weight(1f))
-            Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+            Column(
+                modifier = Modifier.padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (updateTag != null) {
+                    MaxPrimaryButton(
+                        text = if (installingUpdate) "Updating..." else "Update ($updateTag)",
+                        onClick = onInstallUpdate,
+                        enabled = !installingUpdate,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 MaxSecondaryButton(
                     text = if (isLoading) "Syncing..." else "Sync Now",
                     onClick = onRefresh,
                     enabled = !isLoading,
                     modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    text = "v$currentVersion",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textMuted,
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
                 )
             }
         }
@@ -1889,6 +1970,12 @@ private fun SettingsScreen(
     config: DashboardConfig,
     adminClient: SupabaseAdminClient,
     activePalette: MaxPalette,
+    currentVersion: String,
+    availableRelease: GitHubReleaseDto?,
+    checkingUpdate: Boolean,
+    installingUpdate: Boolean,
+    onCheckUpdate: () -> Unit,
+    onInstallUpdate: () -> Unit,
     onSelectPalette: (MaxPalette) -> Unit,
     onConfigSaved: (DashboardConfig) -> Unit,
     onStatus: (String, Boolean) -> Unit,
@@ -1992,6 +2079,53 @@ private fun SettingsScreen(
                         }
                     },
                 )
+            }
+        }
+
+        item {
+            MaxSectionLabel("APP UPDATES")
+            MaxSurfaceCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (availableRelease != null) {
+                                "Update Available: ${availableRelease.tagName}"
+                            } else {
+                                "Current Version: v$currentVersion"
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            color = if (availableRelease != null) palette.accent else palette.textPrimary,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = if (availableRelease != null) {
+                                "A new MaxStream Dashboard MSI release is ready to install."
+                            } else {
+                                "Check GitHub Releases for newer MaxStream Dashboard builds."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.textMuted,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        MaxSecondaryButton(
+                            text = if (checkingUpdate) "Checking..." else "Check for Updates",
+                            enabled = !checkingUpdate && !installingUpdate,
+                            onClick = onCheckUpdate,
+                        )
+                        if (availableRelease != null) {
+                            MaxPrimaryButton(
+                                text = if (installingUpdate) "Downloading..." else "Install ${availableRelease.tagName}",
+                                enabled = !installingUpdate,
+                                onClick = onInstallUpdate,
+                            )
+                        }
+                    }
+                }
             }
         }
     }

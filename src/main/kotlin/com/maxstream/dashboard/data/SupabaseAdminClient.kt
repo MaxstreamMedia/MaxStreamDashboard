@@ -12,6 +12,7 @@ import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
+import io.ktor.client.statement.readBytes
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.contentType
@@ -578,5 +579,45 @@ class SupabaseAdminClient {
         }
         if (!resp.status.isSuccess()) error("HTTP ${resp.status.value}: ${resp.bodyAsText()}")
         return resp.bodyAsText().trim().toIntOrNull() ?: 0
+    }
+
+    fun getCurrentDashboardVersion(): String =
+        System.getProperty("maxstream.dashboard.version")
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+            ?: System.getProperty("jpackage.app-version")?.trim()?.takeIf { it.isNotBlank() }
+            ?: "1.0.0"
+
+    fun isNewerVersion(latestTag: String, currentVersion: String): Boolean {
+        val a = latestTag.trim().removePrefix("v").split(".").mapNotNull { it.toIntOrNull() }
+        val b = currentVersion.trim().removePrefix("v").split(".").mapNotNull { it.toIntOrNull() }
+        val len = maxOf(a.size, b.size)
+        for (i in 0 until len) {
+            val av = a.getOrElse(i) { 0 }
+            val bv = b.getOrElse(i) { 0 }
+            if (av != bv) return av > bv
+        }
+        return false
+    }
+
+    suspend fun checkLatestDashboardRelease(): Result<GitHubReleaseDto?> = runCatching {
+        val resp = client.get("https://api.github.com/repos/MaxstreamMedia/MaxStreamDashboard/releases/latest") {
+            header(HttpHeaders.Accept, "application/vnd.github+json")
+            header(HttpHeaders.UserAgent, "MaxStreamDashboard")
+        }
+        if (resp.status.value == 404) return@runCatching null
+        if (!resp.status.isSuccess()) error("HTTP ${resp.status.value}: ${resp.bodyAsText()}")
+        jsonConfig.decodeFromString<GitHubReleaseDto>(resp.bodyAsText())
+    }
+
+    suspend fun downloadAndLaunchMsiUpdate(downloadUrl: String, fileName: String): Result<Unit> = runCatching {
+        val resp = client.get(downloadUrl) {
+            header(HttpHeaders.UserAgent, "MaxStreamDashboard")
+        }
+        if (!resp.status.isSuccess()) error("HTTP ${resp.status.value}")
+        val tempDir = java.io.File(System.getProperty("java.io.tmpdir"), "MaxStreamDashboardUpdates").apply { mkdirs() }
+        val msiFile = java.io.File(tempDir, fileName.ifBlank { "MaxStreamDashboard-Update.msi" })
+        msiFile.writeBytes(resp.readBytes())
+        ProcessBuilder("msiexec", "/i", msiFile.absolutePath).start()
     }
 }

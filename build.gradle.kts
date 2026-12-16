@@ -8,8 +8,12 @@ plugins {
     alias(libs.plugins.composeCompiler)
 }
 
+val dashboardVersion = providers.gradleProperty("dashboardVersion").orNull
+    ?: System.getenv("GITHUB_RUN_NUMBER")?.let { "1.0.$it" }
+    ?: "1.0.0"
+
 group = "com.maxstream.dashboard"
-version = "1.0.0"
+version = dashboardVersion
 
 java {
     sourceCompatibility = JavaVersion.VERSION_17
@@ -44,12 +48,13 @@ compose.desktop {
 
         jvmArgs += listOf(
             "-Dapple.awt.application.appearance=NSAppearanceNameDarkAqua",
+            "-Dmaxstream.dashboard.version=$dashboardVersion",
         )
 
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe)
             packageName = "MaxStream Dashboard"
-            packageVersion = "1.0.0"
+            packageVersion = dashboardVersion
             vendor = "MaxStream Media"
             description = "MaxStream Operations & Subscription Management Dashboard"
 
