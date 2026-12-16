@@ -122,6 +122,7 @@ class SupabaseAdminClient {
                     put("max_profiles", row.maxProfiles.coerceIn(1, 6))
                     put("allow_custom_addons", row.allowCustomAddons)
                     put("allow_custom_plugins", row.allowCustomPlugins)
+                    put("addon_mode", row.addonMode)
                     row.paymentProvider?.let { put("payment_provider", it) }
                     row.currentPeriodEnd?.let { put("current_period_end", it) }
                     put("updated_at", now)
@@ -435,5 +436,147 @@ class SupabaseAdminClient {
             }
         }
         return allPlugins
+    }
+
+    suspend fun updateUserAddonMode(
+        config: DashboardConfig,
+        userId: String,
+        addonMode: String,
+    ) {
+        validate(config)
+        val resp = client.patch("${baseUrl(config)}/rest/v1/user_entitlements") {
+            parameter("user_id", "eq.$userId")
+            header("apikey", config.serviceRoleKey)
+            header(HttpHeaders.Authorization, "Bearer ${config.serviceRoleKey}")
+            header("Prefer", "return=minimal")
+            contentType(ContentType.Application.Json)
+            setBody(
+                buildJsonObject {
+                    put("addon_mode", addonMode)
+                    put("updated_at", Instant.now().toString())
+                },
+            )
+        }
+        if (!resp.status.isSuccess()) error("HTTP ${resp.status.value}: ${resp.bodyAsText()}")
+    }
+
+    suspend fun listPlanAddons(config: DashboardConfig, planCode: String): List<PlanAddonRow> {
+        validate(config)
+        val resp = client.get("${baseUrl(config)}/rest/v1/plan_addons") {
+            parameter("plan_code", "eq.$planCode")
+            parameter("order", "sort_order.asc")
+            header("apikey", config.serviceRoleKey)
+            header(HttpHeaders.Authorization, "Bearer ${config.serviceRoleKey}")
+        }
+        if (!resp.status.isSuccess()) error("HTTP ${resp.status.value}: ${resp.bodyAsText()}")
+        return jsonConfig.decodeFromString(resp.bodyAsText())
+    }
+
+    suspend fun upsertPlanAddon(
+        config: DashboardConfig,
+        planCode: String,
+        url: String,
+        name: String? = null,
+        sortOrder: Int = 0,
+    ) {
+        validate(config)
+        val cleanUrl = url.trim()
+        val resp = client.post("${baseUrl(config)}/rest/v1/plan_addons") {
+            parameter("on_conflict", "plan_code,url")
+            header("apikey", config.serviceRoleKey)
+            header(HttpHeaders.Authorization, "Bearer ${config.serviceRoleKey}")
+            header("Prefer", "resolution=merge-duplicates,return=minimal")
+            contentType(ContentType.Application.Json)
+            setBody(
+                buildJsonObject {
+                    put("plan_code", planCode)
+                    put("url", cleanUrl)
+                    put("name", name?.trim()?.takeIf { it.isNotBlank() } ?: cleanUrl)
+                    put("enabled", true)
+                    put("sort_order", sortOrder)
+                    put("updated_at", Instant.now().toString())
+                },
+            )
+        }
+        if (!resp.status.isSuccess()) error("HTTP ${resp.status.value}: ${resp.bodyAsText()}")
+    }
+
+    suspend fun deletePlanAddon(config: DashboardConfig, id: String) {
+        validate(config)
+        val resp = client.delete("${baseUrl(config)}/rest/v1/plan_addons") {
+            parameter("id", "eq.$id")
+            header("apikey", config.serviceRoleKey)
+            header(HttpHeaders.Authorization, "Bearer ${config.serviceRoleKey}")
+        }
+        if (!resp.status.isSuccess()) error("HTTP ${resp.status.value}: ${resp.bodyAsText()}")
+    }
+
+    suspend fun listPlanPlugins(config: DashboardConfig, planCode: String): List<PlanPluginRow> {
+        validate(config)
+        val resp = client.get("${baseUrl(config)}/rest/v1/plan_plugins") {
+            parameter("plan_code", "eq.$planCode")
+            parameter("order", "sort_order.asc")
+            header("apikey", config.serviceRoleKey)
+            header(HttpHeaders.Authorization, "Bearer ${config.serviceRoleKey}")
+        }
+        if (!resp.status.isSuccess()) error("HTTP ${resp.status.value}: ${resp.bodyAsText()}")
+        return jsonConfig.decodeFromString(resp.bodyAsText())
+    }
+
+    suspend fun upsertPlanPlugin(
+        config: DashboardConfig,
+        planCode: String,
+        url: String,
+        name: String? = null,
+        repoType: String? = null,
+        sortOrder: Int = 0,
+    ) {
+        validate(config)
+        val cleanUrl = url.trim()
+        val resp = client.post("${baseUrl(config)}/rest/v1/plan_plugins") {
+            parameter("on_conflict", "plan_code,url")
+            header("apikey", config.serviceRoleKey)
+            header(HttpHeaders.Authorization, "Bearer ${config.serviceRoleKey}")
+            header("Prefer", "resolution=merge-duplicates,return=minimal")
+            contentType(ContentType.Application.Json)
+            setBody(
+                buildJsonObject {
+                    put("plan_code", planCode)
+                    put("url", cleanUrl)
+                    put("name", name?.trim()?.takeIf { it.isNotBlank() } ?: cleanUrl)
+                    repoType?.trim()?.takeIf { it.isNotBlank() }?.let { put("repo_type", it) }
+                    put("enabled", true)
+                    put("sort_order", sortOrder)
+                    put("updated_at", Instant.now().toString())
+                },
+            )
+        }
+        if (!resp.status.isSuccess()) error("HTTP ${resp.status.value}: ${resp.bodyAsText()}")
+    }
+
+    suspend fun deletePlanPlugin(config: DashboardConfig, id: String) {
+        validate(config)
+        val resp = client.delete("${baseUrl(config)}/rest/v1/plan_plugins") {
+            parameter("id", "eq.$id")
+            header("apikey", config.serviceRoleKey)
+            header(HttpHeaders.Authorization, "Bearer ${config.serviceRoleKey}")
+        }
+        if (!resp.status.isSuccess()) error("HTTP ${resp.status.value}: ${resp.bodyAsText()}")
+    }
+
+    suspend fun syncPlanToUsers(config: DashboardConfig, planCode: String): Int {
+        validate(config)
+        val resp = client.post("${baseUrl(config)}/rest/v1/rpc/sync_plan_to_users") {
+            header("apikey", config.serviceRoleKey)
+            header(HttpHeaders.Authorization, "Bearer ${config.serviceRoleKey}")
+            contentType(ContentType.Application.Json)
+            setBody(
+                buildJsonObject {
+                    put("target_plan_code", planCode)
+                },
+            )
+        }
+        if (!resp.status.isSuccess()) error("HTTP ${resp.status.value}: ${resp.bodyAsText()}")
+        return resp.bodyAsText().trim().toIntOrNull() ?: 0
     }
 }

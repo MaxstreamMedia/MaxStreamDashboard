@@ -60,6 +60,9 @@ import com.maxstream.dashboard.data.ManagedPluginRow
 import com.maxstream.dashboard.data.ManagedProfileRow
 import com.maxstream.dashboard.data.OmniSourceOverrideRow
 import com.maxstream.dashboard.data.PLAN_PRESETS
+import com.maxstream.dashboard.data.PlanAddonRow
+import com.maxstream.dashboard.data.PlanPluginRow
+import com.maxstream.dashboard.data.PlanPreset
 import com.maxstream.dashboard.data.RepoPluginEntryDto
 import com.maxstream.dashboard.data.SupabaseAdminClient
 import com.maxstream.dashboard.data.TvLoginSessionRow
@@ -209,6 +212,8 @@ fun DashboardApp() {
                         config = config,
                         adminClient = adminClient,
                         users = users,
+                        entitlements = entitlementsByUser,
+                        onRefresh = ::refreshAll,
                         onStatus = ::showStatus,
                     )
                     DashboardSection.BILLING -> BillingCatalogScreen(config = config)
@@ -872,10 +877,20 @@ private fun ProfilesAndAddonsScreen(
     config: DashboardConfig,
     adminClient: SupabaseAdminClient,
     users: List<AdminAuthUser>,
+    entitlements: Map<String, UserEntitlementRow>,
+    onRefresh: () -> Unit,
     onStatus: (String, Boolean) -> Unit,
 ) {
     val palette = LocalMaxPalette.current
     val scope = rememberCoroutineScope()
+    var isPlanMode by remember { mutableStateOf(true) }
+    var selectedPlan by remember { mutableStateOf<PlanPreset>(PLAN_PRESETS.first { it.code == "base_29" }) }
+    var planAddons by remember { mutableStateOf<List<PlanAddonRow>>(emptyList()) }
+    var planPlugins by remember { mutableStateOf<List<PlanPluginRow>>(emptyList()) }
+    var newPlanAddonUrl by remember { mutableStateOf("") }
+    var newPlanPluginUrl by remember { mutableStateOf("") }
+    var loadingPlanDetails by remember { mutableStateOf(false) }
+
     var selectedUser by remember { mutableStateOf<AdminAuthUser?>(users.firstOrNull()) }
     var profiles by remember { mutableStateOf<List<ManagedProfileRow>>(emptyList()) }
     var selectedProfileIndex by remember { mutableStateOf(1) }
@@ -924,32 +939,113 @@ private fun ProfilesAndAddonsScreen(
         }
     }
 
+    fun loadPlanDetails(planCode: String = selectedPlan.code) {
+        scope.launch {
+            loadingPlanDetails = true
+            runCatching { adminClient.listPlanAddons(config, planCode) }
+                .onSuccess { planAddons = it }
+                .onFailure { onStatus("Failed to load plan addons: ${it.message}", true) }
+            runCatching { adminClient.listPlanPlugins(config, planCode) }
+                .onSuccess { planPlugins = it }
+                .onFailure { onStatus("Failed to load plan plugins: ${it.message}", true) }
+            loadingPlanDetails = false
+        }
+    }
+
+    LaunchedEffect(selectedPlan.code) {
+        loadPlanDetails(selectedPlan.code)
+    }
+
     LaunchedEffect(selectedUser?.id, selectedProfileIndex) {
         loadUserDetails(selectedUser, selectedProfileIndex)
     }
 
     Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
         Column(modifier = Modifier.width(280.dp).fillMaxHeight()) {
-            MaxSectionLabel("SELECT ACCOUNT")
+            MaxSectionLabel("MANAGEMENT MODE")
             Spacer(modifier = Modifier.height(6.dp))
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(users, key = { it.id }) { user ->
-                    val selected = user.id == selectedUser?.id
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(true to "Plan Mode", false to "User Mode").forEach { (planFlag, label) ->
+                    val active = isPlanMode == planFlag
                     Surface(
-                        onClick = { selectedUser = user },
-                        modifier = Modifier.fillMaxWidth(),
-                        color = if (selected) palette.focusBackground else palette.surface,
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, if (selected) palette.accent else palette.outline),
+                        onClick = { isPlanMode = planFlag },
+                        modifier = Modifier.weight(1f),
+                        color = if (active) palette.accent else palette.surface,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, if (active) palette.accent else palette.outline),
                     ) {
                         Text(
-                            text = user.email ?: user.id,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(14.dp),
-                            color = palette.textPrimary,
-                            style = MaterialTheme.typography.bodyMedium,
+                            text = label,
+                            modifier = Modifier.padding(vertical = 10.dp, horizontal = 12.dp),
+                            color = if (active) palette.onAccent else palette.textPrimary,
+                            style = MaterialTheme.typography.labelLarge,
                         )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+            MaxSectionLabel(if (isPlanMode) "SELECT PLAN" else "SELECT ACCOUNT")
+            Spacer(modifier = Modifier.height(6.dp))
+            if (isPlanMode) {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(PLAN_PRESETS, key = { it.code }) { preset ->
+                        val selected = preset.code == selectedPlan.code
+                        Surface(
+                            onClick = { selectedPlan = preset },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = if (selected) palette.focusBackground else palette.surface,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, if (selected) palette.accent else palette.outline),
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Text(
+                                    text = "${preset.title} (${preset.priceLabel})",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = palette.textPrimary,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    text = preset.code,
+                                    color = palette.textMuted,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(users, key = { it.id }) { user ->
+                        val selected = user.id == selectedUser?.id
+                        val userEnt = entitlements[user.id]
+                        val isOverride = userEnt?.addonMode?.equals("user", ignoreCase = true) == true
+                        Surface(
+                            onClick = { selectedUser = user },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = if (selected) palette.focusBackground else palette.surface,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, if (selected) palette.accent else palette.outline),
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Text(
+                                    text = user.email ?: user.id,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = palette.textPrimary,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                                Text(
+                                    text = "${userEnt?.planCode ?: "free"} • ${if (isOverride) "User Override" else "Plan Mode"}",
+                                    color = if (isOverride) palette.accent else palette.textMuted,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -959,194 +1055,427 @@ private fun ProfilesAndAddonsScreen(
             modifier = Modifier.weight(1f).fillMaxHeight(),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = selectedUser?.email ?: "Select a user",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = palette.textPrimary,
-                    )
-                    if (loadingDetails) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                    }
-                }
-            }
-
-            item {
-                MaxSectionLabel("PROFILES (${profiles.size})")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    profiles.forEach { profile ->
-                        val active = profile.profileIndex == selectedProfileIndex
-                        Surface(
-                            onClick = { selectedProfileIndex = profile.profileIndex },
-                            color = if (active) palette.accent else palette.card,
-                            shape = RoundedCornerShape(14.dp),
-                        ) {
-                            Text(
-                                text = "#${profile.profileIndex} ${profile.name}",
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                                color = if (active) palette.onAccent else palette.textPrimary,
-                                style = MaterialTheme.typography.labelLarge,
-                            )
-                        }
-                    }
-                }
-            }
-
-            item {
-                MaxSectionLabel("MANAGED ADDONS (${addons.size})")
-                MaxSurfaceCard {
+            if (isPlanMode) {
+                item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        MaxInputField(
-                            value = newAddonUrl,
-                            onValueChange = { newAddonUrl = it },
-                            label = "Addon Manifest URL",
-                            placeholder = "https://.../manifest.json",
-                            modifier = Modifier.weight(1f),
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${selectedPlan.title} (${selectedPlan.priceLabel})",
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = palette.textPrimary,
+                            )
+                            Text(
+                                text = "Addons & plugins configured here auto-activate when this plan is activated for any user (unless User Override is ON).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.textMuted,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
                         MaxPrimaryButton(
-                            text = "Push",
-                            enabled = selectedUser != null && newAddonUrl.isNotBlank(),
+                            text = if (loadingPlanDetails) "Syncing..." else "Sync Plan to Active Users",
+                            enabled = !loadingPlanDetails,
                             onClick = {
-                                val user = selectedUser ?: return@MaxPrimaryButton
-                                val url = newAddonUrl.trim()
                                 scope.launch {
-                                    adminClient.addAddon(
-                                        config,
-                                        ManagedAddonRow(
-                                            userId = user.id,
-                                            profileId = selectedProfileIndex,
-                                            url = url,
-                                            sortOrder = addons.size,
-                                        ),
-                                    ).onSuccess {
-                                        newAddonUrl = ""
-                                        loadUserDetails(user)
-                                        onStatus("Pushed addon to profile #$selectedProfileIndex", false)
-                                    }.onFailure {
-                                        onStatus("Failed to push addon: ${it.message}", true)
-                                    }
+                                    runCatching { adminClient.syncPlanToUsers(config, selectedPlan.code) }
+                                        .onSuccess { count ->
+                                            onStatus("Synced ${selectedPlan.title} to $count active plan-mode user(s).", false)
+                                        }
+                                        .onFailure { err ->
+                                            onStatus("Plan sync failed: ${err.message}", true)
+                                        }
                                 }
                             },
                         )
                     }
-                    if (addons.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(14.dp))
-                        HorizontalDivider(color = palette.outline)
-                    }
-                    addons.forEachIndexed { idx, addon ->
-                        if (idx > 0) HorizontalDivider(color = palette.outline)
+                }
+
+                item {
+                    MaxSectionLabel("PLAN ADDONS (${planAddons.size})")
+                    MaxSurfaceCard {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                text = addon.url,
-                                color = palette.textPrimary,
-                                style = MaterialTheme.typography.bodyMedium,
+                            MaxInputField(
+                                value = newPlanAddonUrl,
+                                onValueChange = { newPlanAddonUrl = it },
+                                label = "Stremio Addon Manifest URL",
+                                placeholder = "https://.../manifest.json",
                                 modifier = Modifier.weight(1f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
-                            addon.id?.let { id ->
-                                IconButton(
-                                    onClick = {
-                                        scope.launch {
-                                            adminClient.deleteAddon(config, id).onSuccess {
-                                                loadUserDetails(selectedUser)
-                                            }
+                            MaxPrimaryButton(
+                                text = "Add to Plan",
+                                enabled = newPlanAddonUrl.isNotBlank(),
+                                onClick = {
+                                    val url = newPlanAddonUrl.trim()
+                                    scope.launch {
+                                        runCatching {
+                                            adminClient.upsertPlanAddon(
+                                                config = config,
+                                                planCode = selectedPlan.code,
+                                                url = url,
+                                                sortOrder = planAddons.size,
+                                            )
+                                        }.onSuccess {
+                                            newPlanAddonUrl = ""
+                                            loadPlanDetails(selectedPlan.code)
+                                            onStatus("Added addon to ${selectedPlan.title}. Click Sync Plan to push to existing users.", false)
+                                        }.onFailure { err ->
+                                            onStatus("Failed to add plan addon: ${err.message}", true)
                                         }
-                                    },
-                                ) {
-                                    Icon(Icons.Rounded.Delete, contentDescription = "Remove", tint = palette.red)
+                                    }
+                                },
+                            )
+                        }
+                        if (planAddons.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(14.dp))
+                            HorizontalDivider(color = palette.outline)
+                        }
+                        planAddons.forEachIndexed { idx, addon ->
+                            if (idx > 0) HorizontalDivider(color = palette.outline)
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = addon.url,
+                                    color = palette.textPrimary,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                addon.id?.let { id ->
+                                    IconButton(
+                                        onClick = {
+                                            scope.launch {
+                                                runCatching { adminClient.deletePlanAddon(config, id) }
+                                                    .onSuccess { loadPlanDetails(selectedPlan.code) }
+                                            }
+                                        },
+                                    ) {
+                                        Icon(Icons.Rounded.Delete, contentDescription = "Remove", tint = palette.red)
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            item {
-                MaxSectionLabel("MANAGED EXTENSIONS / REPOS (${plugins.size})")
-                MaxSurfaceCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        MaxInputField(
-                            value = newPluginUrl,
-                            onValueChange = { newPluginUrl = it },
-                            label = "Extension Repo URL",
-                            placeholder = "https://.../repo.json or manifest.json",
-                            modifier = Modifier.weight(1f),
-                        )
-                        MaxPrimaryButton(
-                            text = "Push",
-                            enabled = selectedUser != null && newPluginUrl.isNotBlank(),
-                            onClick = {
-                                val user = selectedUser ?: return@MaxPrimaryButton
-                                val url = newPluginUrl.trim()
-                                scope.launch {
-                                    adminClient.addPlugin(
-                                        config,
-                                        ManagedPluginRow(
-                                            userId = user.id,
-                                            profileId = selectedProfileIndex,
-                                            url = url,
-                                            enabled = true,
-                                            sortOrder = plugins.size,
-                                        ),
-                                    ).onSuccess {
-                                        newPluginUrl = ""
-                                        loadUserDetails(user)
-                                        onStatus("Pushed extension repo to profile #$selectedProfileIndex", false)
-                                    }.onFailure {
-                                        onStatus("Failed to push extension: ${it.message}", true)
+                item {
+                    MaxSectionLabel("PLAN PLUGINS & REPOS (${planPlugins.size})")
+                    MaxSurfaceCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            MaxInputField(
+                                value = newPlanPluginUrl,
+                                onValueChange = { newPlanPluginUrl = it },
+                                label = "Cloudstream / Nuvio Repo URL",
+                                placeholder = "https://.../repo.json",
+                                modifier = Modifier.weight(1f),
+                            )
+                            MaxPrimaryButton(
+                                text = "Add to Plan",
+                                enabled = newPlanPluginUrl.isNotBlank(),
+                                onClick = {
+                                    val url = newPlanPluginUrl.trim()
+                                    scope.launch {
+                                        runCatching {
+                                            adminClient.upsertPlanPlugin(
+                                                config = config,
+                                                planCode = selectedPlan.code,
+                                                url = url,
+                                                sortOrder = planPlugins.size,
+                                            )
+                                        }.onSuccess {
+                                            newPlanPluginUrl = ""
+                                            loadPlanDetails(selectedPlan.code)
+                                            onStatus("Added plugin repo to ${selectedPlan.title}. Click Sync Plan to push to existing users.", false)
+                                        }.onFailure { err ->
+                                            onStatus("Failed to add plan plugin: ${err.message}", true)
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                        if (planPlugins.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(14.dp))
+                            HorizontalDivider(color = palette.outline)
+                        }
+                        planPlugins.forEachIndexed { idx, plugin ->
+                            if (idx > 0) HorizontalDivider(color = palette.outline)
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = plugin.url,
+                                    color = palette.textPrimary,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                plugin.id?.let { id ->
+                                    IconButton(
+                                        onClick = {
+                                            scope.launch {
+                                                runCatching { adminClient.deletePlanPlugin(config, id) }
+                                                    .onSuccess { loadPlanDetails(selectedPlan.code) }
+                                            }
+                                        },
+                                    ) {
+                                        Icon(Icons.Rounded.Delete, contentDescription = "Remove", tint = palette.red)
                                     }
                                 }
-                            },
-                        )
+                            }
+                        }
                     }
-                    if (plugins.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(14.dp))
-                        HorizontalDivider(color = palette.outline)
-                    }
-                    plugins.forEachIndexed { idx, plugin ->
-                        if (idx > 0) HorizontalDivider(color = palette.outline)
+                }
+            } else {
+                item {
+                    val userEnt = selectedUser?.let { entitlements[it.id] }
+                    val isOverride = userEnt?.addonMode?.equals("user", ignoreCase = true) == true
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = plugin.url,
+                                text = selectedUser?.email ?: "Select a user",
+                                style = MaterialTheme.typography.headlineMedium,
                                 color = palette.textPrimary,
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.weight(1f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
-                            plugin.id?.let { id ->
-                                IconButton(
-                                    onClick = {
-                                        scope.launch {
-                                            adminClient.deletePlugin(config, id).onSuccess {
-                                                loadUserDetails(selectedUser)
-                                            }
-                                        }
-                                    },
+                            if (loadingDetails) {
+                                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            }
+                        }
+                        selectedUser?.let { user ->
+                            MaxSurfaceCard {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Icon(Icons.Rounded.Delete, contentDescription = "Remove", tint = palette.red)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "User Override Mode (${if (isOverride) "ON — Overrides Plan Mode" else "OFF — Inherits Plan Mode"})",
+                                            color = palette.textPrimary,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        Text(
+                                            text = "When OFF, this user automatically receives addons/plugins from their active plan (${userEnt?.planCode ?: "free"}).",
+                                            color = palette.textMuted,
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                    }
+                                    Switch(
+                                        checked = isOverride,
+                                        onCheckedChange = { checked ->
+                                            val newMode = if (checked) "user" else "plan"
+                                            scope.launch {
+                                                runCatching {
+                                                    adminClient.updateUserAddonMode(config, user.id, newMode)
+                                                }.onSuccess {
+                                                    onRefresh()
+                                                    loadUserDetails(user)
+                                                    onStatus("Switched ${user.email ?: user.id} to ${if (checked) "User Override Mode" else "Plan Mode"}.", false)
+                                                }.onFailure { err ->
+                                                    onStatus("Failed to update mode: ${err.message}", true)
+                                                }
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    MaxSectionLabel("PROFILES (${profiles.size})")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        profiles.forEach { profile ->
+                            val active = profile.profileIndex == selectedProfileIndex
+                            Surface(
+                                onClick = { selectedProfileIndex = profile.profileIndex },
+                                color = if (active) palette.accent else palette.card,
+                                shape = RoundedCornerShape(14.dp),
+                            ) {
+                                Text(
+                                    text = "#${profile.profileIndex} ${profile.name}",
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                    color = if (active) palette.onAccent else palette.textPrimary,
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    MaxSectionLabel("MANAGED ADDONS (${addons.size})")
+                    MaxSurfaceCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            MaxInputField(
+                                value = newAddonUrl,
+                                onValueChange = { newAddonUrl = it },
+                                label = "Addon Manifest URL",
+                                placeholder = "https://.../manifest.json",
+                                modifier = Modifier.weight(1f),
+                            )
+                            MaxPrimaryButton(
+                                text = "Push",
+                                enabled = selectedUser != null && newAddonUrl.isNotBlank(),
+                                onClick = {
+                                    val user = selectedUser ?: return@MaxPrimaryButton
+                                    val url = newAddonUrl.trim()
+                                    scope.launch {
+                                        adminClient.addAddon(
+                                            config,
+                                            ManagedAddonRow(
+                                                userId = user.id,
+                                                profileId = selectedProfileIndex,
+                                                url = url,
+                                                sortOrder = addons.size,
+                                            ),
+                                        ).onSuccess {
+                                            newAddonUrl = ""
+                                            loadUserDetails(user)
+                                            onStatus("Pushed addon to profile #$selectedProfileIndex", false)
+                                        }.onFailure {
+                                            onStatus("Failed to push addon: ${it.message}", true)
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                        if (addons.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(14.dp))
+                            HorizontalDivider(color = palette.outline)
+                        }
+                        addons.forEachIndexed { idx, addon ->
+                            if (idx > 0) HorizontalDivider(color = palette.outline)
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = addon.url,
+                                    color = palette.textPrimary,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                addon.id?.let { id ->
+                                    IconButton(
+                                        onClick = {
+                                            scope.launch {
+                                                adminClient.deleteAddon(config, id).onSuccess {
+                                                    loadUserDetails(selectedUser)
+                                                }
+                                            }
+                                        },
+                                    ) {
+                                        Icon(Icons.Rounded.Delete, contentDescription = "Remove", tint = palette.red)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    MaxSectionLabel("MANAGED EXTENSIONS / REPOS (${plugins.size})")
+                    MaxSurfaceCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            MaxInputField(
+                                value = newPluginUrl,
+                                onValueChange = { newPluginUrl = it },
+                                label = "Extension Repo URL",
+                                placeholder = "https://.../repo.json or manifest.json",
+                                modifier = Modifier.weight(1f),
+                            )
+                            MaxPrimaryButton(
+                                text = "Push",
+                                enabled = selectedUser != null && newPluginUrl.isNotBlank(),
+                                onClick = {
+                                    val user = selectedUser ?: return@MaxPrimaryButton
+                                    val url = newPluginUrl.trim()
+                                    scope.launch {
+                                        adminClient.addPlugin(
+                                            config,
+                                            ManagedPluginRow(
+                                                userId = user.id,
+                                                profileId = selectedProfileIndex,
+                                                url = url,
+                                                enabled = true,
+                                                sortOrder = plugins.size,
+                                            ),
+                                        ).onSuccess {
+                                            newPluginUrl = ""
+                                            loadUserDetails(user)
+                                            onStatus("Pushed extension repo to profile #$selectedProfileIndex", false)
+                                        }.onFailure {
+                                            onStatus("Failed to push extension: ${it.message}", true)
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                        if (plugins.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(14.dp))
+                            HorizontalDivider(color = palette.outline)
+                        }
+                        plugins.forEachIndexed { idx, plugin ->
+                            if (idx > 0) HorizontalDivider(color = palette.outline)
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = plugin.url,
+                                    color = palette.textPrimary,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                plugin.id?.let { id ->
+                                    IconButton(
+                                        onClick = {
+                                            scope.launch {
+                                                adminClient.deletePlugin(config, id).onSuccess {
+                                                    loadUserDetails(selectedUser)
+                                                }
+                                            }
+                                        },
+                                    ) {
+                                        Icon(Icons.Rounded.Delete, contentDescription = "Remove", tint = palette.red)
+                                    }
                                 }
                             }
                         }

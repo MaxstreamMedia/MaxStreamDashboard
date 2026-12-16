@@ -36,6 +36,7 @@ data class UserEntitlementRow(
     @SerialName("payment_provider") val paymentProvider: String? = null,
     @SerialName("current_period_end") val currentPeriodEnd: String? = null,
     @SerialName("updated_at") val updatedAt: String? = null,
+    @SerialName("addon_mode") val addonMode: String = "plan",
 )
 
 @Serializable
@@ -69,6 +70,27 @@ data class ManagedPluginRow(
     @SerialName("enabled") val enabled: Boolean = true,
     @SerialName("sort_order") val sortOrder: Int = 0,
     @SerialName("repo_type") val repoType: String? = null,
+)
+
+@Serializable
+data class PlanAddonRow(
+    @SerialName("id") val id: String? = null,
+    @SerialName("plan_code") val planCode: String,
+    @SerialName("url") val url: String,
+    @SerialName("name") val name: String? = null,
+    @SerialName("enabled") val enabled: Boolean = true,
+    @SerialName("sort_order") val sortOrder: Int = 0,
+)
+
+@Serializable
+data class PlanPluginRow(
+    @SerialName("id") val id: String? = null,
+    @SerialName("plan_code") val planCode: String,
+    @SerialName("url") val url: String,
+    @SerialName("name") val name: String? = null,
+    @SerialName("repo_type") val repoType: String? = null,
+    @SerialName("enabled") val enabled: Boolean = true,
+    @SerialName("sort_order") val sortOrder: Int = 0,
 )
 
 @Serializable
