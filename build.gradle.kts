@@ -8,9 +8,15 @@ plugins {
     alias(libs.plugins.composeCompiler)
 }
 
-val dashboardVersion = providers.gradleProperty("dashboardVersion").orNull
-    ?: System.getenv("GITHUB_RUN_NUMBER")?.let { "1.0.$it" }
-    ?: "1.0.0"
+val runNumber = System.getenv("DASHBOARD_BUILD_NUMBER")?.toIntOrNull()
+    ?: System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+val dashboardVersion = if (runNumber != null && runNumber > 0) {
+    val minor = (runNumber / 65536).coerceAtMost(255)
+    val build = runNumber % 65536
+    "1.$minor.$build"
+} else {
+    "1.0.0"
+}
 
 group = "com.maxstream.dashboard"
 version = dashboardVersion

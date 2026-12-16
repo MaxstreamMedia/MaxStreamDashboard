@@ -24,7 +24,9 @@ jobs:
           java-version: 17
 
       - name: Build MSI Installer
-        run: .\gradlew.bat :packageMsi -PdashboardVersion=1.0.${{ github.run_number }} --no-daemon --stacktrace
+        env:
+          DASHBOARD_BUILD_NUMBER: ${{ github.run_number }}
+        run: .\gradlew.bat :packageMsi --no-daemon --stacktrace
 
       - name: Upload MSI Artifact
         uses: actions/upload-artifact@v4
