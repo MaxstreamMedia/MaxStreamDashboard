@@ -99,6 +99,11 @@ fun DashboardApp() {
     var statusBanner by remember { mutableStateOf<String?>(null) }
     var isErrorBanner by remember { mutableStateOf(false) }
 
+    fun showStatus(message: String, isError: Boolean = false) {
+        statusBanner = message
+        isErrorBanner = isError
+    }
+
     val currentVersion = remember { adminClient.getCurrentDashboardVersion() }
     var availableRelease by remember { mutableStateOf<GitHubReleaseDto?>(null) }
     var checkingUpdate by remember { mutableStateOf(false) }
@@ -145,11 +150,6 @@ fun DashboardApp() {
                     showStatus("Update install failed: ${err.message}", true)
                 }
         }
-    }
-
-    fun showStatus(message: String, isError: Boolean = false) {
-        statusBanner = message
-        isErrorBanner = isError
     }
 
     fun refreshAll() {
