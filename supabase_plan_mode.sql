@@ -138,6 +138,35 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.trg_auto_sync_plan_on_template_change()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_plan_code TEXT;
+BEGIN
+  v_plan_code := COALESCE(NEW.plan_code, OLD.plan_code);
+  IF v_plan_code IS NOT NULL THEN
+    PERFORM public.sync_plan_to_users(v_plan_code);
+  END IF;
+  RETURN COALESCE(NEW, OLD);
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_auto_sync_plan_addons ON public.plan_addons;
+CREATE TRIGGER trg_auto_sync_plan_addons
+  AFTER INSERT OR UPDATE OR DELETE ON public.plan_addons
+  FOR EACH ROW
+  EXECUTE FUNCTION public.trg_auto_sync_plan_on_template_change();
+
+DROP TRIGGER IF EXISTS trg_auto_sync_plan_plugins ON public.plan_plugins;
+CREATE TRIGGER trg_auto_sync_plan_plugins
+  AFTER INSERT OR UPDATE OR DELETE ON public.plan_plugins
+  FOR EACH ROW
+  EXECUTE FUNCTION public.trg_auto_sync_plan_on_template_change();
+
 -- 3-Day Free Trial on Account Creation (integrated into existing on_auth_user_created_addons trigger)
 CREATE OR REPLACE FUNCTION public.handle_new_user_default_addons()
  RETURNS trigger
