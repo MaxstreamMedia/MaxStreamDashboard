@@ -56,6 +56,7 @@ SET search_path = public
 AS $$
 DECLARE
   v_mode TEXT;
+  v_catalog_url TEXT := public.nuvio_default_catalog_url();
 BEGIN
   SELECT addon_mode INTO v_mode
   FROM public.user_entitlements
@@ -69,7 +70,14 @@ BEGIN
   WHERE user_id = target_user_id AND profile_id = 1;
 
   INSERT INTO public.addons (id, user_id, profile_id, url, name, enabled, sort_order, created_at, updated_at)
-  SELECT gen_random_uuid(), target_user_id, 1, pa.url, COALESCE(pa.name, pa.url), pa.enabled, pa.sort_order, now(), now()
+  SELECT gen_random_uuid(), target_user_id, 1, v_catalog_url, 'MaxStream Catalog', true, 0, now(), now()
+  WHERE NOT EXISTS (
+    SELECT 1 FROM public.plan_addons pa
+    WHERE pa.plan_code = target_plan_code AND pa.enabled = true AND md5(pa.url) = md5(v_catalog_url)
+  );
+
+  INSERT INTO public.addons (id, user_id, profile_id, url, name, enabled, sort_order, created_at, updated_at)
+  SELECT gen_random_uuid(), target_user_id, 1, pa.url, COALESCE(pa.name, pa.url), pa.enabled, pa.sort_order + 1, now(), now()
   FROM public.plan_addons pa
   WHERE pa.plan_code = target_plan_code AND pa.enabled = true
   ORDER BY pa.sort_order;
