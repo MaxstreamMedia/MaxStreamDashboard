@@ -620,4 +620,69 @@ class SupabaseAdminClient {
         msiFile.writeBytes(resp.readBytes())
         ProcessBuilder("msiexec", "/i", msiFile.absolutePath).start()
     }
+
+    suspend fun getMaxStreamServerConfig(config: DashboardConfig): MaxStreamServerConfigRow {
+        validate(config)
+        val resp = client.get("${baseUrl(config)}/rest/v1/maxstream_server_config") {
+            parameter("id", "eq.default")
+            header("apikey", config.serviceRoleKey)
+            header(HttpHeaders.Authorization, "Bearer ${config.serviceRoleKey}")
+        }
+        if (!resp.status.isSuccess()) error("HTTP ${resp.status.value}: ${resp.bodyAsText()}")
+        return jsonConfig.decodeFromString<List<MaxStreamServerConfigRow>>(resp.bodyAsText()).firstOrNull()
+            ?: MaxStreamServerConfigRow()
+    }
+
+    suspend fun saveMaxStreamServerConfig(config: DashboardConfig, row: MaxStreamServerConfigRow) {
+        validate(config)
+        val resp = client.post("${baseUrl(config)}/rest/v1/maxstream_server_config") {
+            parameter("on_conflict", "id")
+            header("apikey", config.serviceRoleKey)
+            header(HttpHeaders.Authorization, "Bearer ${config.serviceRoleKey}")
+            header("Prefer", "resolution=merge-duplicates,return=minimal")
+            contentType(ContentType.Application.Json)
+            setBody(
+                buildJsonObject {
+                    put("id", "default")
+                    put("brand_name", row.brandName.trim().ifBlank { "MaxStream" })
+                    put("default_catalog_url", row.defaultCatalogUrl.trim())
+                    put("email_password_auth", row.emailPasswordAuth)
+                    put("watch_party_enabled", row.watchPartyEnabled)
+                    put("collections_sync_enabled", row.collectionsSyncEnabled)
+                    put("updated_at", Instant.now().toString())
+                },
+            )
+        }
+        if (!resp.status.isSuccess()) error("HTTP ${resp.status.value}: ${resp.bodyAsText()}")
+    }
+
+    suspend fun pushDefaultCollectionsToUser(config: DashboardConfig, userId: String, profileId: Int = 1) {
+        validate(config)
+        val tplResp = client.get("${baseUrl(config)}/rest/v1/default_collections_template") {
+            parameter("id", "eq.default")
+            parameter("select", "collections_json")
+            header("apikey", config.serviceRoleKey)
+            header(HttpHeaders.Authorization, "Bearer ${config.serviceRoleKey}")
+        }
+        if (!tplResp.status.isSuccess()) error("HTTP ${tplResp.status.value}: ${tplResp.bodyAsText()}")
+        val arr = jsonConfig.parseToJsonElement(tplResp.bodyAsText())
+        val firstObj = (arr as? kotlinx.serialization.json.JsonArray)?.firstOrNull() as? kotlinx.serialization.json.JsonObject
+        val collectionsJson = firstObj?.get("collections_json") ?: error("Default collections template is empty")
+        val pushResp = client.post("${baseUrl(config)}/rest/v1/collections") {
+            parameter("on_conflict", "user_id,profile_id")
+            header("apikey", config.serviceRoleKey)
+            header(HttpHeaders.Authorization, "Bearer ${config.serviceRoleKey}")
+            header("Prefer", "resolution=merge-duplicates,return=minimal")
+            contentType(ContentType.Application.Json)
+            setBody(
+                buildJsonObject {
+                    put("user_id", userId)
+                    put("profile_id", profileId)
+                    put("collections_json", collectionsJson)
+                    put("updated_at", Instant.now().toString())
+                },
+            )
+        }
+        if (!pushResp.status.isSuccess()) error("HTTP ${pushResp.status.value}: ${pushResp.bodyAsText()}")
+    }
 }

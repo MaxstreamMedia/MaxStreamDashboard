@@ -229,3 +229,13 @@ data class GitHubAssetDto(
     @SerialName("browser_download_url") val browserDownloadUrl: String = "",
     @SerialName("size") val size: Long = 0L,
 )
+
+@Serializable
+data class MaxStreamServerConfigRow(
+    @SerialName("id") val id: String = "default",
+    @SerialName("brand_name") val brandName: String = "MaxStream",
+    @SerialName("default_catalog_url") val defaultCatalogUrl: String = "https://v3-cinemeta.strem.io/manifest.json",
+    @SerialName("email_password_auth") val emailPasswordAuth: Boolean = true,
+    @SerialName("watch_party_enabled") val watchPartyEnabled: Boolean = true,
+    @SerialName("collections_sync_enabled") val collectionsSyncEnabled: Boolean = true,
+)

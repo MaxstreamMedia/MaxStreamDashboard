@@ -59,6 +59,7 @@ import com.maxstream.dashboard.data.GitHubReleaseDto
 import com.maxstream.dashboard.data.ManagedAddonRow
 import com.maxstream.dashboard.data.ManagedPluginRow
 import com.maxstream.dashboard.data.ManagedProfileRow
+import com.maxstream.dashboard.data.MaxStreamServerConfigRow
 import com.maxstream.dashboard.data.OmniSourceOverrideRow
 import com.maxstream.dashboard.data.PLAN_PRESETS
 import com.maxstream.dashboard.data.PlanAddonRow
@@ -2075,6 +2076,68 @@ private fun SettingsScreen(
                                 .onFailure {
                                     testing = false
                                     onStatus("Connection failed: ${it.message}", true)
+                                }
+                        }
+                    },
+                )
+            }
+        }
+
+        item {
+            MaxSectionLabel("MAXSTREAM SELF-HOST CAPABILITIES")
+            var serverConfig by remember { mutableStateOf(MaxStreamServerConfigRow()) }
+            var savingServerConfig by remember { mutableStateOf(false) }
+            LaunchedEffect(config.serviceRoleKey) {
+                if (config.serviceRoleKey.isNotBlank()) {
+                    runCatching { adminClient.getMaxStreamServerConfig(config) }
+                        .onSuccess { serverConfig = it }
+                }
+            }
+            MaxSurfaceCard {
+                MaxInputField(
+                    value = serverConfig.defaultCatalogUrl,
+                    onValueChange = { serverConfig = serverConfig.copy(defaultCatalogUrl = it) },
+                    label = "Default Catalog URL (MaxStream)",
+                    placeholder = "https://v3-cinemeta.strem.io/manifest.json",
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Watch Party Enabled", color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium)
+                    Switch(
+                        checked = serverConfig.watchPartyEnabled,
+                        onCheckedChange = { serverConfig = serverConfig.copy(watchPartyEnabled = it) },
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Collections Sync Enabled", color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium)
+                    Switch(
+                        checked = serverConfig.collectionsSyncEnabled,
+                        onCheckedChange = { serverConfig = serverConfig.copy(collectionsSyncEnabled = it) },
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                MaxPrimaryButton(
+                    text = if (savingServerConfig) "Saving..." else "Save Server Capabilities",
+                    enabled = !savingServerConfig && config.serviceRoleKey.isNotBlank(),
+                    onClick = {
+                        savingServerConfig = true
+                        scope.launch {
+                            runCatching { adminClient.saveMaxStreamServerConfig(config, serverConfig) }
+                                .onSuccess {
+                                    savingServerConfig = false
+                                    onStatus("Saved MaxStream server capabilities to Supabase.", false)
+                                }
+                                .onFailure { err ->
+                                    savingServerConfig = false
+                                    onStatus("Failed to save capabilities: ${err.message}", true)
                                 }
                         }
                     },
