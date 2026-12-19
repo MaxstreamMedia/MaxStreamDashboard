@@ -742,4 +742,120 @@ class SupabaseAdminClient {
         return runCatching { jsonConfig.decodeFromString<List<UserWatchedItemRow>>(resp.bodyAsText()) }
             .getOrDefault(emptyList())
     }
+
+    suspend fun createUserAccount(
+        config: DashboardConfig,
+        email: String,
+        password: String,
+    ): Result<AdminAuthUser> = runCatching {
+        validate(config)
+        val resp = client.post("${baseUrl(config)}/auth/v1/admin/users") {
+            header("apikey", config.serviceRoleKey)
+            header(HttpHeaders.Authorization, "Bearer ${config.serviceRoleKey}")
+            contentType(ContentType.Application.Json)
+            setBody(
+                buildJsonObject {
+                    put("email", email.trim())
+                    put("password", password)
+                    put("email_confirm", true)
+                },
+            )
+        }
+        if (!resp.status.isSuccess()) error("HTTP ${resp.status.value}: ${resp.bodyAsText()}")
+        jsonConfig.decodeFromString(resp.bodyAsText())
+    }
+
+    suspend fun resetUserPassword(
+        config: DashboardConfig,
+        userId: String,
+        newPassword: String,
+    ): Result<Unit> = runCatching {
+        validate(config)
+        val resp = client.put("${baseUrl(config)}/auth/v1/admin/users/$userId") {
+            header("apikey", config.serviceRoleKey)
+            header(HttpHeaders.Authorization, "Bearer ${config.serviceRoleKey}")
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject { put("password", newPassword) })
+        }
+        if (!resp.status.isSuccess()) error("HTTP ${resp.status.value}: ${resp.bodyAsText()}")
+    }
+
+    suspend fun deleteUserAccount(
+        config: DashboardConfig,
+        userId: String,
+    ): Result<Unit> = runCatching {
+        validate(config)
+        val resp = client.delete("${baseUrl(config)}/auth/v1/admin/users/$userId") {
+            header("apikey", config.serviceRoleKey)
+            header(HttpHeaders.Authorization, "Bearer ${config.serviceRoleKey}")
+        }
+        if (!resp.status.isSuccess()) error("HTTP ${resp.status.value}: ${resp.bodyAsText()}")
+    }
+
+    suspend fun getDefaultCollectionsJson(config: DashboardConfig): String {
+        validate(config)
+        val resp = client.get("${baseUrl(config)}/rest/v1/default_collections_template") {
+            parameter("id", "eq.default")
+            parameter("select", "collections_json")
+            header("apikey", config.serviceRoleKey)
+            header(HttpHeaders.Authorization, "Bearer ${config.serviceRoleKey}")
+        }
+        if (!resp.status.isSuccess()) error("HTTP ${resp.status.value}: ${resp.bodyAsText()}")
+        val arr = jsonConfig.parseToJsonElement(resp.bodyAsText())
+        val firstObj = (arr as? kotlinx.serialization.json.JsonArray)?.firstOrNull() as? kotlinx.serialization.json.JsonObject
+        return firstObj?.get("collections_json")?.toString() ?: "[]"
+    }
+
+    suspend fun saveDefaultCollectionsJson(config: DashboardConfig, rawJson: String) {
+        validate(config)
+        val parsed = jsonConfig.parseToJsonElement(rawJson)
+        val resp = client.post("${baseUrl(config)}/rest/v1/default_collections_template") {
+            parameter("on_conflict", "id")
+            header("apikey", config.serviceRoleKey)
+            header(HttpHeaders.Authorization, "Bearer ${config.serviceRoleKey}")
+            header("Prefer", "resolution=merge-duplicates,return=minimal")
+            contentType(ContentType.Application.Json)
+            setBody(
+                buildJsonObject {
+                    put("id", "default")
+                    put("collections_json", parsed)
+                    put("updated_at", Instant.now().toString())
+                },
+            )
+        }
+        if (!resp.status.isSuccess()) error("HTTP ${resp.status.value}: ${resp.bodyAsText()}")
+    }
+
+    suspend fun queryRawTable(
+        config: DashboardConfig,
+        tableName: String,
+        limit: Int = 60,
+    ): List<kotlinx.serialization.json.JsonObject> {
+        validate(config)
+        val resp = client.get("${baseUrl(config)}/rest/v1/$tableName") {
+            parameter("select", "*")
+            parameter("limit", limit)
+            header("apikey", config.serviceRoleKey)
+            header(HttpHeaders.Authorization, "Bearer ${config.serviceRoleKey}")
+        }
+        if (!resp.status.isSuccess()) error("HTTP ${resp.status.value}: ${resp.bodyAsText()}")
+        val arr = jsonConfig.parseToJsonElement(resp.bodyAsText()) as? kotlinx.serialization.json.JsonArray
+            ?: return emptyList()
+        return arr.mapNotNull { it as? kotlinx.serialization.json.JsonObject }
+    }
+
+    suspend fun deleteRawTableRow(
+        config: DashboardConfig,
+        tableName: String,
+        column: String,
+        value: String,
+    ) {
+        validate(config)
+        val resp = client.delete("${baseUrl(config)}/rest/v1/$tableName") {
+            parameter(column, "eq.$value")
+            header("apikey", config.serviceRoleKey)
+            header(HttpHeaders.Authorization, "Bearer ${config.serviceRoleKey}")
+        }
+        if (!resp.status.isSuccess()) error("HTTP ${resp.status.value}: ${resp.bodyAsText()}")
+    }
 }

@@ -1,6 +1,7 @@
 package com.maxstream.dashboard.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +18,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -26,6 +29,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.AlertDialog
@@ -48,7 +52,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.loadImageBitmap
+import androidx.compose.ui.res.useResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,14 +82,15 @@ import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 
-enum class DashboardSection(val label: String, val icon: ImageVector) {
-    OVERVIEW("Overview", Icons.Rounded.Dashboard),
-    USERS("Users & Plans", Icons.Rounded.Group),
-    ACTIVITY("Watchlist & Activity", Icons.Rounded.Visibility),
-    STORE("Addon Store", Icons.Rounded.Storefront),
-    PROFILES("Profiles & Addons", Icons.Rounded.Extension),
-    BILLING("Plans & Razorpay", Icons.Rounded.CreditCard),
-    SETTINGS("Settings", Icons.Rounded.Settings),
+enum class DashboardSection(val label: String, val icon: ImageVector, val group: String) {
+    OVERVIEW("Command Center", Icons.Rounded.Dashboard, "Operations"),
+    USERS("Users & Plans", Icons.Rounded.Group, "Operations"),
+    ACTIVITY("Watchlist & Activity", Icons.Rounded.Visibility, "Operations"),
+    STORE("Addon & Plugin Store", Icons.Rounded.Storefront, "Content & Sync"),
+    PROFILES("Profiles & Overrides", Icons.Rounded.Extension, "Content & Sync"),
+    BILLING("Plans & Razorpay", Icons.Rounded.CreditCard, "Monetization"),
+    SUPABASE("Supabase Control", Icons.Rounded.Storage, "Infrastructure"),
+    SETTINGS("Settings", Icons.Rounded.Settings, "Infrastructure"),
 }
 
 @Composable
@@ -281,6 +290,13 @@ fun DashboardApp() {
                         onStatus = ::showStatus,
                     )
                     DashboardSection.BILLING -> BillingCatalogScreen(config = config)
+                    DashboardSection.SUPABASE -> SupabaseControlScreen(
+                        config = config,
+                        adminClient = adminClient,
+                        users = users,
+                        onRefreshAll = ::refreshAll,
+                        onStatus = ::showStatus,
+                    )
                     DashboardSection.SETTINGS -> SettingsScreen(
                         config = config,
                         adminClient = adminClient,
@@ -326,14 +342,28 @@ private fun DashboardSidebar(
             modifier = Modifier.fillMaxSize().padding(top = 24.dp, bottom = 20.dp),
         ) {
             Column(modifier = Modifier.padding(horizontal = 24.dp)) {
+                val wordmarkBitmap = remember {
+                    runCatching {
+                        useResource("icons/maxstream-wordmark.png") { loadImageBitmap(it) }
+                    }.getOrNull()
+                }
+                if (wordmarkBitmap != null) {
+                    Image(
+                        painter = BitmapPainter(wordmarkBitmap),
+                        contentDescription = "MaxStream",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.height(34.dp).fillMaxWidth(0.78f),
+                    )
+                } else {
+                    Text(
+                        text = "MaxStream",
+                        style = MaterialTheme.typography.displayLarge,
+                        color = palette.textPrimary,
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "MaxStream",
-                    style = MaterialTheme.typography.displayLarge,
-                    color = palette.textPrimary,
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Operations Console",
+                    text = "Operations & Supabase Console",
                     style = MaterialTheme.typography.bodySmall,
                     color = palette.textMuted,
                 )
@@ -344,20 +374,36 @@ private fun DashboardSidebar(
                     contentColor = if (isConnected) palette.green else palette.gold,
                 )
             }
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(18.dp))
             HorizontalDivider(color = palette.outline)
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            DashboardSection.entries.forEach { section ->
-                MaxSidebarItem(
-                    label = section.label,
-                    icon = section.icon,
-                    selected = section == activeSection,
-                    onClick = { onSelectSection(section) },
-                )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                var lastGroup: String? = null
+                DashboardSection.entries.forEach { section ->
+                    if (section.group != lastGroup) {
+                        lastGroup = section.group
+                        Text(
+                            text = section.group.uppercase(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.textMuted,
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp),
+                        )
+                    }
+                    MaxSidebarItem(
+                        label = section.label,
+                        icon = section.icon,
+                        selected = section == activeSection,
+                        onClick = { onSelectSection(section) },
+                    )
+                }
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            Spacer(modifier = Modifier.height(12.dp))
             Column(
                 modifier = Modifier.padding(horizontal = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
