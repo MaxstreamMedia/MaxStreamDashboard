@@ -23,6 +23,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Delete
@@ -105,6 +107,31 @@ fun DashboardApp() {
             if (config.serviceRoleKey.isBlank()) DashboardSection.SETTINGS else DashboardSection.OVERVIEW,
         )
     }
+    var navHistory by remember { mutableStateOf(listOf(activeSection)) }
+    var navIndex by remember { mutableStateOf(0) }
+
+    fun navigateTo(section: DashboardSection) {
+        if (section == activeSection) return
+        val truncated = navHistory.take(navIndex + 1) + section
+        navHistory = truncated
+        navIndex = truncated.lastIndex
+        activeSection = section
+    }
+
+    fun navigateBack() {
+        if (navIndex > 0) {
+            navIndex -= 1
+            activeSection = navHistory[navIndex]
+        }
+    }
+
+    fun navigateForward() {
+        if (navIndex < navHistory.lastIndex) {
+            navIndex += 1
+            activeSection = navHistory[navIndex]
+        }
+    }
+
     var users by remember { mutableStateOf<List<AdminAuthUser>>(emptyList()) }
     var entitlementsByUser by remember { mutableStateOf<Map<String, UserEntitlementRow>>(emptyMap()) }
     var isLoading by remember { mutableStateOf(false) }
@@ -206,7 +233,7 @@ fun DashboardApp() {
                 updateTag = availableRelease?.tagName,
                 installingUpdate = installingUpdate,
                 onInstallUpdate = ::installAvailableUpdate,
-                onSelectSection = { activeSection = it },
+                onSelectSection = ::navigateTo,
                 onRefresh = ::refreshAll,
             )
 
@@ -221,8 +248,61 @@ fun DashboardApp() {
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .padding(horizontal = 28.dp, vertical = 24.dp),
+                    .padding(horizontal = 28.dp, vertical = 20.dp),
             ) {
+                // Touch-friendly Top Navigation Bar
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = palette.surface,
+                    border = BorderStroke(1.dp, palette.outline),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            IconButton(
+                                onClick = ::navigateBack,
+                                enabled = navIndex > 0,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = "Back",
+                                    tint = if (navIndex > 0) palette.textPrimary else palette.textMuted,
+                                )
+                            }
+                            IconButton(
+                                onClick = ::navigateForward,
+                                enabled = navIndex < navHistory.lastIndex,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                    contentDescription = "Forward",
+                                    tint = if (navIndex < navHistory.lastIndex) palette.textPrimary else palette.textMuted,
+                                )
+                            }
+                            Text(
+                                text = "${activeSection.group} / ${activeSection.label}",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.textPrimary,
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            MaxSecondaryButton(
+                                text = if (isLoading) "Syncing..." else "Sync All",
+                                enabled = !isLoading,
+                                onClick = ::refreshAll,
+                            )
+                        }
+                    }
+                }
+
                 statusBanner?.let { msg ->
                     Surface(
                         modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
@@ -256,7 +336,7 @@ fun DashboardApp() {
                         adminClient = adminClient,
                         users = users,
                         entitlements = entitlementsByUser,
-                        onNavigate = { activeSection = it },
+                        onNavigate = ::navigateTo,
                         onRefresh = ::refreshAll,
                         onStatus = ::showStatus,
                     )
@@ -378,10 +458,12 @@ private fun DashboardSidebar(
             HorizontalDivider(color = palette.outline)
             Spacer(modifier = Modifier.height(10.dp))
 
+            val sidebarScroll = rememberScrollState()
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(sidebarScroll)
+                    .touchDragScroll(sidebarScroll),
             ) {
                 var lastGroup: String? = null
                 DashboardSection.entries.forEach { section ->
@@ -476,7 +558,7 @@ private fun OverviewScreen(
         }
     }
 
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    MaxScrollableColumn(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -737,7 +819,7 @@ private fun UsersAndPlansScreen(
         )
         Spacer(modifier = Modifier.height(16.dp))
 
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        MaxScrollableColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(filteredUsers, key = { it.id }) { user ->
                 val ent = entitlements[user.id]
                 val isActive = ent?.status == "active"
@@ -1127,7 +1209,7 @@ private fun ProfilesAndAddonsScreen(
             MaxSectionLabel(if (isPlanMode) "SELECT PLAN" else "SELECT ACCOUNT")
             Spacer(modifier = Modifier.height(6.dp))
             if (isPlanMode) {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                MaxScrollableColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(PLAN_PRESETS, key = { it.code }) { preset ->
                         val selected = preset.code == selectedPlan.code
                         Surface(
@@ -1156,7 +1238,7 @@ private fun ProfilesAndAddonsScreen(
                     }
                 }
             } else {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                MaxScrollableColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(users, key = { it.id }) { user ->
                         val selected = user.id == selectedUser?.id
                         val userEnt = entitlements[user.id]
@@ -1188,7 +1270,7 @@ private fun ProfilesAndAddonsScreen(
             }
         }
 
-        LazyColumn(
+        MaxScrollableColumn(
             modifier = Modifier.weight(1f).fillMaxHeight(),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -1954,7 +2036,7 @@ private fun ProfilesAndAddonsScreen(
 @Composable
 private fun BillingCatalogScreen(config: DashboardConfig) {
     val palette = LocalMaxPalette.current
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    MaxScrollableColumn(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             Text(
                 text = "Plans & Razorpay Integration",
@@ -2042,7 +2124,7 @@ private fun SettingsScreen(
     var serviceRoleKey by remember { mutableStateOf(config.serviceRoleKey) }
     var testing by remember { mutableStateOf(false) }
 
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    MaxScrollableColumn(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
             Text(
                 text = "Settings",

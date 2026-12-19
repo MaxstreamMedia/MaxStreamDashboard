@@ -366,7 +366,7 @@ fun AddonStoreScreen(
                 }
 
                 // Library filter tabs
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MaxScrollableRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(StoreLibraryKind.entries) { kind ->
                         val count = if (kind == StoreLibraryKind.ALL) {
                             storeItems.size
@@ -433,7 +433,7 @@ fun AddonStoreScreen(
                 }
 
                 // Store Catalog List
-                LazyColumn(
+                MaxScrollableColumn(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -657,7 +657,7 @@ fun AddonStoreScreen(
                         shape = RoundedCornerShape(18.dp),
                         border = BorderStroke(1.dp, palette.outline),
                     ) {
-                        LazyColumn(
+                        MaxScrollableColumn(
                             modifier = Modifier.padding(8.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
@@ -694,7 +694,7 @@ fun AddonStoreScreen(
                                 Text("No users loaded", color = palette.textMuted)
                             }
                         } else {
-                            LazyColumn(
+                            MaxScrollableColumn(
                                 modifier = Modifier.padding(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
@@ -736,7 +736,7 @@ fun AddonStoreScreen(
                     } else {
                         listOf(1 to "#1 Primary", 2 to "#2 Profile")
                     }
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MaxScrollableRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(profileChips) { (idx, label) ->
                             val active = idx == selectedProfileIndex
                             Surface(
@@ -837,7 +837,7 @@ fun AddonStoreScreen(
                                 )
                             }
                         } else {
-                            LazyColumn(
+                            MaxScrollableColumn(
                                 modifier = Modifier.padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
@@ -907,7 +907,7 @@ fun AddonStoreScreen(
                             )
                         }
                     } else {
-                        LazyColumn(
+                        MaxScrollableColumn(
                             modifier = Modifier.padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {

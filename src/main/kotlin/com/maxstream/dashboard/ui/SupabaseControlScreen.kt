@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -181,7 +179,7 @@ fun SupabaseControlScreen(
             )
         }
 
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        MaxScrollableRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(SupabaseControlTab.entries) { tab ->
                 val selected = activeTab == tab
                 Surface(
@@ -203,82 +201,86 @@ fun SupabaseControlScreen(
 
         when (activeTab) {
             SupabaseControlTab.SERVER_CONFIG -> {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = palette.card,
-                    border = BorderStroke(1.dp, palette.outline),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        Text(
-                            text = "Global App Capabilities (maxstream_server_config)",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = palette.textPrimary,
-                        )
-                        OutlinedTextField(
-                            value = serverConfig.brandName,
-                            onValueChange = { serverConfig = serverConfig.copy(brandName = it) },
-                            label = { Text("Brand Name") },
-                            singleLine = true,
+                MaxScrollableColumn(modifier = Modifier.fillMaxSize()) {
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = palette.card,
+                            border = BorderStroke(1.dp, palette.outline),
                             modifier = Modifier.fillMaxWidth(),
-                        )
-                        OutlinedTextField(
-                            value = serverConfig.defaultCatalogUrl,
-                            onValueChange = { serverConfig = serverConfig.copy(defaultCatalogUrl = it) },
-                            label = { Text("Default Catalog Addon URL") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("Email + Password Auth Enabled", color = palette.textPrimary)
-                            Switch(
-                                checked = serverConfig.emailPasswordAuth,
-                                onCheckedChange = { serverConfig = serverConfig.copy(emailPasswordAuth = it) },
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("Watch Party Sync Enabled", color = palette.textPrimary)
-                            Switch(
-                                checked = serverConfig.watchPartyEnabled,
-                                onCheckedChange = { serverConfig = serverConfig.copy(watchPartyEnabled = it) },
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("Collections Sync Enabled", color = palette.textPrimary)
-                            Switch(
-                                checked = serverConfig.collectionsSyncEnabled,
-                                onCheckedChange = { serverConfig = serverConfig.copy(collectionsSyncEnabled = it) },
-                            )
-                        }
-                        MaxPrimaryButton(
-                            text = if (loadingConfig) "Saving..." else "Save Server Config",
-                            enabled = !loadingConfig,
-                            onClick = {
-                                scope.launch {
-                                    loadingConfig = true
-                                    runCatching { adminClient.saveMaxStreamServerConfig(config, serverConfig) }
-                                        .onSuccess { onStatus("Saved maxstream_server_config to Supabase.", false) }
-                                        .onFailure { onStatus("Save failed: ${it.message}", true) }
-                                    loadingConfig = false
+                            Column(
+                                modifier = Modifier.padding(20.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                Text(
+                                    text = "Global App Capabilities (maxstream_server_config)",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.textPrimary,
+                                )
+                                OutlinedTextField(
+                                    value = serverConfig.brandName,
+                                    onValueChange = { serverConfig = serverConfig.copy(brandName = it) },
+                                    label = { Text("Brand Name") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                OutlinedTextField(
+                                    value = serverConfig.defaultCatalogUrl,
+                                    onValueChange = { serverConfig = serverConfig.copy(defaultCatalogUrl = it) },
+                                    label = { Text("Default Catalog Addon URL") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text("Email + Password Auth Enabled", color = palette.textPrimary)
+                                    Switch(
+                                        checked = serverConfig.emailPasswordAuth,
+                                        onCheckedChange = { serverConfig = serverConfig.copy(emailPasswordAuth = it) },
+                                    )
                                 }
-                            },
-                        )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text("Watch Party Sync Enabled", color = palette.textPrimary)
+                                    Switch(
+                                        checked = serverConfig.watchPartyEnabled,
+                                        onCheckedChange = { serverConfig = serverConfig.copy(watchPartyEnabled = it) },
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text("Collections Sync Enabled", color = palette.textPrimary)
+                                    Switch(
+                                        checked = serverConfig.collectionsSyncEnabled,
+                                        onCheckedChange = { serverConfig = serverConfig.copy(collectionsSyncEnabled = it) },
+                                    )
+                                }
+                                MaxPrimaryButton(
+                                    text = if (loadingConfig) "Saving..." else "Save Server Config",
+                                    enabled = !loadingConfig,
+                                    onClick = {
+                                        scope.launch {
+                                            loadingConfig = true
+                                            runCatching { adminClient.saveMaxStreamServerConfig(config, serverConfig) }
+                                                .onSuccess { onStatus("Saved maxstream_server_config to Supabase.", false) }
+                                                .onFailure { onStatus("Save failed: ${it.message}", true) }
+                                            loadingConfig = false
+                                        }
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -387,7 +389,10 @@ fun SupabaseControlScreen(
                         }
                     }
 
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MaxScrollableColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         items(users, key = { it.id }) { user ->
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
@@ -509,7 +514,7 @@ fun SupabaseControlScreen(
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MaxScrollableRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(MANAGED_SUPABASE_TABLES) { tablePair ->
                             val selected = selectedTable == tablePair
                             Surface(
@@ -560,7 +565,7 @@ fun SupabaseControlScreen(
                             if (q.isBlank()) tableRows
                             else tableRows.filter { it.toString().contains(q, ignoreCase = true) }
                         }
-                        LazyColumn(
+                        MaxScrollableColumn(
                             modifier = Modifier.fillMaxSize(),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {

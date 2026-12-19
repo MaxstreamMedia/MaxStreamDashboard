@@ -11,13 +11,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -32,7 +30,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.maxstream.dashboard.data.AdminAuthUser
 import com.maxstream.dashboard.data.DashboardConfig
@@ -127,15 +124,15 @@ fun WatchlistActivityScreen(
     val selectedEntitlement = selectedUserId?.let { entitlementsByUser[it] }
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = Modifier.fillMaxSize().padding(top = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Watchlist & Viewing Activity",
                     style = MaterialTheme.typography.headlineSmall,
@@ -144,7 +141,7 @@ fun WatchlistActivityScreen(
                 )
                 Text(
                     text = if (selectedUserId == null) {
-                        "Live feed across all users — filter by user or title to inspect what customers watch & save."
+                        "Live poster feed across all users — drag or scroll to inspect what customers watch & save."
                     } else {
                         val userEmail = usersById[selectedUserId]?.email ?: selectedUserId.orEmpty()
                         val plan = selectedEntitlement?.planCode ?: "free"
@@ -192,8 +189,8 @@ fun WatchlistActivityScreen(
             )
         }
 
-        // User Filter Chips
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // User Filter Chips (touch + horizontal scrollbar)
+        MaxScrollableRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
                 UserFilterPill(
                     label = "All Users (${users.size})",
@@ -250,167 +247,86 @@ fun WatchlistActivityScreen(
                 CircularProgressIndicator(color = palette.accent)
             }
         } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                when (activeTab) {
-                    ActivitySubTab.WATCHING -> {
-                        if (filteredProgress.isEmpty()) {
-                            item { EmptyActivityCard("No active playback progress found.") }
-                        } else {
+            when (activeTab) {
+                ActivitySubTab.WATCHING -> {
+                    if (filteredProgress.isEmpty()) {
+                        EmptyActivityCard("No active playback progress found.")
+                    } else {
+                        MaxScrollableGrid(
+                            columns = GridCells.Adaptive(minSize = 165.dp),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
                             items(filteredProgress) { row ->
                                 val pct = if (row.duration > 0L) {
                                     (row.position.toFloat() / row.duration.toFloat()).coerceIn(0f, 1f)
                                 } else {
                                     0f
                                 }
-                                val userLabel = usersById[row.userId]?.email ?: row.userId.take(10)
-                                val epLabel = if (row.season != null && row.episode != null) {
-                                    " • S${row.season}E${row.episode}"
+                                val userLabel = usersById[row.userId]?.email?.substringBefore("@") ?: row.userId.take(8)
+                                val epBadge = if (row.season != null && row.episode != null) {
+                                    "S${row.season}E${row.episode}"
                                 } else {
-                                    ""
+                                    row.contentType.uppercase()
                                 }
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = palette.card,
-                                    border = BorderStroke(1.dp, palette.outline),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                        ) {
-                                            Text(
-                                                text = "${row.title?.takeIf { it.isNotBlank() } ?: row.contentId}$epLabel",
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = palette.textPrimary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                            Spacer(Modifier.width(12.dp))
-                                            Text(
-                                                text = "${(pct * 100).toInt()}% • ${formatEpochTime(row.lastWatched)}",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = palette.accent,
-                                            )
-                                        }
-                                        Text(
-                                            text = "$userLabel (Profile ${row.profileId}) • ${row.contentType.uppercase()} • ${row.contentId}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = palette.textMuted,
-                                        )
-                                        LinearProgressIndicator(
-                                            progress = { pct },
-                                            modifier = Modifier.fillMaxWidth().height(5.dp),
-                                            color = palette.accent,
-                                            trackColor = palette.outline,
-                                        )
-                                    }
-                                }
+                                MaxStreamPosterCard(
+                                    contentId = row.contentId,
+                                    contentType = row.contentType,
+                                    knownTitle = row.title,
+                                    subtitle = "$userLabel • ${formatEpochTime(row.lastWatched)}",
+                                    badgeTopLeft = epBadge,
+                                    progressFraction = pct,
+                                )
                             }
                         }
                     }
+                }
 
-                    ActivitySubTab.WATCHLIST -> {
-                        if (filteredLibrary.isEmpty()) {
-                            item { EmptyActivityCard("No saved watchlist items found.") }
-                        } else {
+                ActivitySubTab.WATCHLIST -> {
+                    if (filteredLibrary.isEmpty()) {
+                        EmptyActivityCard("No saved watchlist items found.")
+                    } else {
+                        MaxScrollableGrid(
+                            columns = GridCells.Adaptive(minSize = 165.dp),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
                             items(filteredLibrary) { row ->
-                                val userLabel = usersById[row.userId]?.email ?: row.userId.take(10)
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = palette.card,
-                                    border = BorderStroke(1.dp, palette.outline),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(14.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = row.name.ifBlank { row.contentId },
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = palette.textPrimary,
-                                            )
-                                            Text(
-                                                text = "$userLabel (Profile ${row.profileId}) • ${row.contentType.uppercase()} • ${row.releaseInfo.orEmpty()}",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = palette.textMuted,
-                                            )
-                                        }
-                                        Column(horizontalAlignment = Alignment.End) {
-                                            row.imdbRating?.let { rating ->
-                                                Text(
-                                                    text = "IMDb ${String.format("%.1f", rating)}",
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    color = palette.accent,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                )
-                                            }
-                                            Text(
-                                                text = formatEpochTime(row.addedAt),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = palette.textMuted,
-                                            )
-                                        }
-                                    }
-                                }
+                                val userLabel = usersById[row.userId]?.email?.substringBefore("@") ?: row.userId.take(8)
+                                MaxStreamPosterCard(
+                                    contentId = row.contentId,
+                                    contentType = row.contentType,
+                                    knownTitle = row.name,
+                                    knownPoster = row.poster,
+                                    knownRelease = row.releaseInfo,
+                                    knownRating = row.imdbRating?.let { String.format("%.1f", it) },
+                                    subtitle = "$userLabel • ${formatEpochTime(row.addedAt)}",
+                                    badgeTopLeft = row.contentType.uppercase(),
+                                )
                             }
                         }
                     }
+                }
 
-                    ActivitySubTab.COMPLETED -> {
-                        if (filteredWatched.isEmpty()) {
-                            item { EmptyActivityCard("No completed watched records found.") }
-                        } else {
+                ActivitySubTab.COMPLETED -> {
+                    if (filteredWatched.isEmpty()) {
+                        EmptyActivityCard("No completed watched records found.")
+                    } else {
+                        MaxScrollableGrid(
+                            columns = GridCells.Adaptive(minSize = 165.dp),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
                             items(filteredWatched) { row ->
-                                val userLabel = usersById[row.userId]?.email ?: row.userId.take(10)
-                                val epLabel = if (row.season != null && row.episode != null) {
-                                    " • S${row.season}E${row.episode}"
+                                val userLabel = usersById[row.userId]?.email?.substringBefore("@") ?: row.userId.take(8)
+                                val epBadge = if (row.season != null && row.episode != null) {
+                                    "✓ S${row.season}E${row.episode}"
                                 } else {
-                                    ""
+                                    "✓ ${row.contentType.uppercase()}"
                                 }
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = palette.card,
-                                    border = BorderStroke(1.dp, palette.outline),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(14.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "${row.contentId}$epLabel",
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = palette.textPrimary,
-                                            )
-                                            Text(
-                                                text = "$userLabel (Profile ${row.profileId}) • ${row.contentType.uppercase()}",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = palette.textMuted,
-                                            )
-                                        }
-                                        Text(
-                                            text = formatEpochTime(row.watchedAt),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = palette.textMuted,
-                                        )
-                                    }
-                                }
+                                MaxStreamPosterCard(
+                                    contentId = row.contentId,
+                                    contentType = row.contentType,
+                                    subtitle = "$userLabel • ${formatEpochTime(row.watchedAt)}",
+                                    badgeTopLeft = epBadge,
+                                )
                             }
                         }
                     }
