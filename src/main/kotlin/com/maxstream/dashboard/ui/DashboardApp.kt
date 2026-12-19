@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -76,6 +77,7 @@ import java.time.temporal.ChronoUnit
 enum class DashboardSection(val label: String, val icon: ImageVector) {
     OVERVIEW("Overview", Icons.Rounded.Dashboard),
     USERS("Users & Plans", Icons.Rounded.Group),
+    ACTIVITY("Watchlist & Activity", Icons.Rounded.Visibility),
     STORE("Addon Store", Icons.Rounded.Storefront),
     PROFILES("Profiles & Addons", Icons.Rounded.Extension),
     BILLING("Plans & Razorpay", Icons.Rounded.CreditCard),
@@ -256,6 +258,13 @@ fun DashboardApp() {
                         entitlements = entitlementsByUser,
                         onRefresh = ::refreshAll,
                         onStatus = ::showStatus,
+                    )
+                    DashboardSection.ACTIVITY -> WatchlistActivityScreen(
+                        config = config,
+                        adminClient = adminClient,
+                        users = users,
+                        entitlementsByUser = entitlementsByUser,
+                        onNotify = { showStatus(it, isError = true) },
                     )
                     DashboardSection.STORE -> AddonStoreScreen(
                         config = config,

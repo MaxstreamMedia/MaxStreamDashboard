@@ -685,4 +685,61 @@ class SupabaseAdminClient {
         }
         if (!pushResp.status.isSuccess()) error("HTTP ${pushResp.status.value}: ${pushResp.bodyAsText()}")
     }
+
+    suspend fun listUserLibraryItems(
+        config: DashboardConfig,
+        userId: String? = null,
+        limit: Int = 100,
+    ): List<UserLibraryItemRow> {
+        validate(config)
+        val resp = client.get("${baseUrl(config)}/rest/v1/library_items") {
+            parameter("select", "user_id,profile_id,content_id,content_type,name,poster,release_info,imdb_rating,added_at")
+            if (!userId.isNullOrBlank()) parameter("user_id", "eq.$userId")
+            parameter("order", "added_at.desc")
+            parameter("limit", limit)
+            header("apikey", config.serviceRoleKey)
+            header(HttpHeaders.Authorization, "Bearer ${config.serviceRoleKey}")
+        }
+        if (!resp.status.isSuccess()) return emptyList()
+        return runCatching { jsonConfig.decodeFromString<List<UserLibraryItemRow>>(resp.bodyAsText()) }
+            .getOrDefault(emptyList())
+    }
+
+    suspend fun listUserWatchProgress(
+        config: DashboardConfig,
+        userId: String? = null,
+        limit: Int = 100,
+    ): List<UserWatchProgressRow> {
+        validate(config)
+        val resp = client.get("${baseUrl(config)}/rest/v1/watch_progress") {
+            parameter("select", "user_id,profile_id,content_id,content_type,video_id,season,episode,position,duration,last_watched,title")
+            if (!userId.isNullOrBlank()) parameter("user_id", "eq.$userId")
+            parameter("order", "last_watched.desc")
+            parameter("limit", limit)
+            header("apikey", config.serviceRoleKey)
+            header(HttpHeaders.Authorization, "Bearer ${config.serviceRoleKey}")
+        }
+        if (!resp.status.isSuccess()) return emptyList()
+        return runCatching { jsonConfig.decodeFromString<List<UserWatchProgressRow>>(resp.bodyAsText()) }
+            .getOrDefault(emptyList())
+    }
+
+    suspend fun listUserWatchedItems(
+        config: DashboardConfig,
+        userId: String? = null,
+        limit: Int = 100,
+    ): List<UserWatchedItemRow> {
+        validate(config)
+        val resp = client.get("${baseUrl(config)}/rest/v1/watched_items") {
+            parameter("select", "user_id,profile_id,content_id,content_type,season,episode,watched_at")
+            if (!userId.isNullOrBlank()) parameter("user_id", "eq.$userId")
+            parameter("order", "watched_at.desc")
+            parameter("limit", limit)
+            header("apikey", config.serviceRoleKey)
+            header(HttpHeaders.Authorization, "Bearer ${config.serviceRoleKey}")
+        }
+        if (!resp.status.isSuccess()) return emptyList()
+        return runCatching { jsonConfig.decodeFromString<List<UserWatchedItemRow>>(resp.bodyAsText()) }
+            .getOrDefault(emptyList())
+    }
 }

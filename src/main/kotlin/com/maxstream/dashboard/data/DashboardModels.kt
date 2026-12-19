@@ -239,3 +239,42 @@ data class MaxStreamServerConfigRow(
     @SerialName("watch_party_enabled") val watchPartyEnabled: Boolean = true,
     @SerialName("collections_sync_enabled") val collectionsSyncEnabled: Boolean = true,
 )
+
+@Serializable
+data class UserLibraryItemRow(
+    @SerialName("user_id") val userId: String = "",
+    @SerialName("profile_id") val profileId: Int = 1,
+    @SerialName("content_id") val contentId: String = "",
+    @SerialName("content_type") val contentType: String = "movie",
+    @SerialName("name") val name: String = "",
+    @SerialName("poster") val poster: String? = null,
+    @SerialName("release_info") val releaseInfo: String? = null,
+    @SerialName("imdb_rating") val imdbRating: Float? = null,
+    @SerialName("added_at") val addedAt: Long = 0L,
+)
+
+@Serializable
+data class UserWatchProgressRow(
+    @SerialName("user_id") val userId: String = "",
+    @SerialName("profile_id") val profileId: Int = 1,
+    @SerialName("content_id") val contentId: String = "",
+    @SerialName("content_type") val contentType: String = "movie",
+    @SerialName("video_id") val videoId: String = "",
+    @SerialName("season") val season: Int? = null,
+    @SerialName("episode") val episode: Int? = null,
+    @SerialName("position") val position: Long = 0L,
+    @SerialName("duration") val duration: Long = 0L,
+    @SerialName("last_watched") val lastWatched: Long = 0L,
+    @SerialName("title") val title: String? = null,
+)
+
+@Serializable
+data class UserWatchedItemRow(
+    @SerialName("user_id") val userId: String = "",
+    @SerialName("profile_id") val profileId: Int = 1,
+    @SerialName("content_id") val contentId: String = "",
+    @SerialName("content_type") val contentType: String = "movie",
+    @SerialName("season") val season: Int? = null,
+    @SerialName("episode") val episode: Int? = null,
+    @SerialName("watched_at") val watchedAt: Long = 0L,
+)
