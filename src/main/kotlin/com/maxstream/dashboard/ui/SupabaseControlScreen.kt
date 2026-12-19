@@ -376,7 +376,7 @@ fun SupabaseControlScreen(
                                         }
                                     },
                                 )
-                                MaxOutlinedButton(
+                                MaxSecondaryButton(
                                     text = "Cancel",
                                     onClick = {
                                         resetTargetUser = null
@@ -414,11 +414,11 @@ fun SupabaseControlScreen(
                                         )
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        MaxOutlinedButton(
+                                        MaxSecondaryButton(
                                             text = "Reset Password",
                                             onClick = { resetTargetUser = user },
                                         )
-                                        MaxOutlinedButton(
+                                        MaxSecondaryButton(
                                             text = "Delete",
                                             onClick = {
                                                 scope.launch {
@@ -462,7 +462,7 @@ fun SupabaseControlScreen(
                                 color = palette.textPrimary,
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                MaxOutlinedButton(
+                                MaxSecondaryButton(
                                     text = "Save Template",
                                     enabled = !loadingCollections,
                                     onClick = {
@@ -588,7 +588,7 @@ fun SupabaseControlScreen(
                                         )
                                         if (!pkVal.isNullOrBlank()) {
                                             Spacer(Modifier.width(10.dp))
-                                            MaxOutlinedButton(
+                                            MaxSecondaryButton(
                                                 text = "Delete",
                                                 onClick = {
                                                     scope.launch {
